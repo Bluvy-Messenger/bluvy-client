@@ -80,7 +80,7 @@ async function simulateOptimisticRemoveAddOnly(a: Device, conversationId: string
   const leafIndex = findLeafIndex(clientState.ratchetTree, targetMember);
   if (leafIndex === undefined) throw new Error('harness: leaf not found');
 
-  const kp = await generateDeviceIdentityKeyPackage(staleDeviceId);
+  const kp = await generateDeviceIdentityKeyPackage(staleDeviceId, a.user.did);
   const decodedKP = decodeMlsMessage(base64ToBytes(kp.keyPackage), 0)?.[0];
   if (!decodedKP || decodedKP.wireformat !== 'mls_key_package') throw new Error('harness: bad key package');
 

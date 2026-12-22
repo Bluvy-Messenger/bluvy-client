@@ -1,7 +1,4 @@
-export interface KeyPackageCountResponse {
-  count:       number;
-  target:      number;
-  needsRefill: boolean;
-}
-
-export type KeyPackagePoolStatus = 'idle' | 'checking' | 'refilling' | 'error';
+export type {
+  KeyPackageCountResponse,
+  KeyPackagePoolStatus,
+} from '../bluvy-crypto';

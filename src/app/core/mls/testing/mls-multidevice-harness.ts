@@ -111,12 +111,11 @@ export async function getCs() {
 // silently discarded. Test-only; nothing production reads this.
 const privateKeyPackageCache = new Map<string, { publicPackage: KeyPackage; privatePackage: PrivateKeyPackage }>();
 
-export async function generateDeviceIdentityKeyPackage(deviceId: string): Promise<ConsumedKeyPackageResponse> {
+export async function generateDeviceIdentityKeyPackage(deviceId: string, did: string): Promise<ConsumedKeyPackageResponse> {
   const cs = await getCs();
-  // Identity format mirrors production (`${did}#${deviceId}`) closely enough
-  // for membership lookups (isDeviceMember / leaf-by-"#deviceId" suffix) to
-  // work identically to real code — the did portion is irrelevant to those checks.
-  const credential = { credentialType: 'basic' as const, identity: new TextEncoder().encode(`harness#${deviceId}`) };
+  // Production's identity format: membership lookups read the "#deviceId"
+  // suffix, and openKeyPackage() refuses a key package naming another user.
+  const credential = { credentialType: 'basic' as const, identity: new TextEncoder().encode(`${did}#${deviceId}`) };
   const kp = await generateKeyPackage(credential, defaultCapabilities(), defaultLifetime, [], cs);
   privateKeyPackageCache.set(deviceId, kp);
   const keyPackageB64 = bytesToBase64(encodeMlsMessage({ version: 'mls10', wireformat: 'mls_key_package', keyPackage: kp.publicPackage }));
@@ -191,7 +190,7 @@ export class FakeMlsBackend {
     await this.latency();
     const deviceId = this.didToDeviceId.get(did);
     if (!deviceId) throw new Error(`harness: no deviceId registered for DID ${did} -- call backend.registerParticipant() first`);
-    return generateDeviceIdentityKeyPackage(deviceId);
+    return generateDeviceIdentityKeyPackage(deviceId, did);
   }
 
   // Mirrors storeMlsCommit's exact contract (mls.service.ts:439-610):
@@ -318,11 +317,13 @@ export class FakeMlsStorage {
 class FakeDeviceRepository extends MlsRepository {
   private readonly backend: FakeMlsBackend;
   private readonly deviceId: string;
+  private readonly userDid: string;
 
-  constructor(backend: FakeMlsBackend, deviceId: string) {
+  constructor(backend: FakeMlsBackend, deviceId: string, userDid: string) {
     super(); // runs inside an injection context — see the useFactory provider below
     this.backend  = backend;
     this.deviceId = deviceId;
+    this.userDid  = userDid;
   }
 
   override async acquireCommitLock(conversationId: string): Promise<AcquireCommitLockResponse> {
@@ -368,7 +369,7 @@ class FakeDeviceRepository extends MlsRepository {
   // provisionDevice's real crypto (createCommit with a real Add proposal)
   // has something genuine to consume.
   override async consumeOwnKeyPackage(newDeviceId: string): Promise<ConsumedKeyPackageResponse> {
-    return generateDeviceIdentityKeyPackage(newDeviceId);
+    return generateDeviceIdentityKeyPackage(newDeviceId, this.userDid);
   }
 }
 
@@ -401,7 +402,7 @@ export class Device {
         // useFactory (not useValue) so `new FakeDeviceRepository(...)` —
         // and therefore MlsRepository's base constructor — runs inside a
         // valid Angular injection context, required for its `inject()` call.
-        { provide: MlsRepository, useFactory: () => new FakeDeviceRepository(backend, device.id) },
+        { provide: MlsRepository, useFactory: () => new FakeDeviceRepository(backend, device.id, user.did) },
         { provide: MlsStateStorageService, useValue: this.storage },
         // Injector.create() with no `parent` does not implicitly resolve
         // providedIn:'root' tokens (that only happens when the injector
@@ -669,14 +670,14 @@ export function baseState(user: UserProfile, device: DeviceInfo, groupStates: Re
 export async function makeGroup(conversationId: string, backend: FakeMlsBackend, founder: Device, joiners: Device[]): Promise<void> {
   const cs = await getCs();
 
-  const founderCred = { credentialType: 'basic' as const, identity: new TextEncoder().encode(`harness#${founder.device.id}`) };
+  const founderCred = { credentialType: 'basic' as const, identity: new TextEncoder().encode(`${founder.user.did}#${founder.device.id}`) };
   const founderKp = await generateKeyPackage(founderCred, defaultCapabilities(), defaultLifetime, [], cs);
   const groupId = new TextEncoder().encode(conversationId);
   const state0 = await createGroup(groupId, founderKp.publicPackage, founderKp.privatePackage, [], cs);
 
   const joinerKPs: Array<{ publicPackage: unknown; privatePackage: PrivateKeyPackage }> = [];
   for (const joiner of joiners) {
-    const cred = { credentialType: 'basic' as const, identity: new TextEncoder().encode(`harness#${joiner.device.id}`) };
+    const cred = { credentialType: 'basic' as const, identity: new TextEncoder().encode(`${joiner.user.did}#${joiner.device.id}`) };
     const kp = await generateKeyPackage(cred, defaultCapabilities(), defaultLifetime, [], cs);
     joinerKPs.push(kp);
   }

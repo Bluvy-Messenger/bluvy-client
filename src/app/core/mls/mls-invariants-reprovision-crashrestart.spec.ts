@@ -67,7 +67,7 @@ async function simulateOptimisticRemoveAddWithMarker(a: Device, conversationId: 
   const leafIndex = findLeafIndex(clientState.ratchetTree, targetMember);
   if (leafIndex === undefined) throw new Error('harness: leaf not found');
 
-  const kp = await generateDeviceIdentityKeyPackage(staleDeviceId);
+  const kp = await generateDeviceIdentityKeyPackage(staleDeviceId, a.user.did);
   const decodedKP = decodeMlsMessage(base64ToBytes(kp.keyPackage), 0)?.[0];
   if (!decodedKP || decodedKP.wireformat !== 'mls_key_package') throw new Error('harness: bad key package');
 
@@ -205,7 +205,7 @@ describe('P1 CRASH/RESTART FIX -- reprovisionLostStateDevice() pendingReprovisio
       const targetMember = members.find((m: ReturnType<typeof getGroupMembers>[number]) =>
         m.credential.credentialType === 'basic' && dec.decode(m.credential.identity).endsWith(`#${DEVICE_D.id}`))!;
       const leafIndex = findLeafIndex(clientState.ratchetTree, targetMember)!;
-      const kp = await generateDeviceIdentityKeyPackage(DEVICE_D.id);
+      const kp = await generateDeviceIdentityKeyPackage(DEVICE_D.id, a.user.did);
       const decodedKP = decodeMlsMessage(base64ToBytes(kp.keyPackage), 0)?.[0];
       if (!decodedKP || decodedKP.wireformat !== 'mls_key_package') throw new Error('bad kp');
       const removeProposal = { proposalType: 'remove' as const, remove: { removed: leafIndex } };

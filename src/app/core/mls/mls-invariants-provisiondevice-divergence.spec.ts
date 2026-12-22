@@ -99,7 +99,7 @@ function restoreHealthyPostCommit(backend: FakeMlsBackend): void {
 async function simulateOptimisticWriteOnly(a: Device, conversationId: string, newDeviceId: string): Promise<void> {
   const cs = await getCs();
   const clientState = a.getClientState(conversationId);
-  const kp = await generateDeviceIdentityKeyPackage(newDeviceId);
+  const kp = await generateDeviceIdentityKeyPackage(newDeviceId, a.user.did);
   const decodedKP = decodeMlsMessage(base64ToBytes(kp.keyPackage), 0)?.[0];
   if (!decodedKP || decodedKP.wireformat !== 'mls_key_package') throw new Error('harness: bad key package');
   const addProposal: ProposalAdd = { proposalType: 'add', add: { keyPackage: decodedKP.keyPackage } };

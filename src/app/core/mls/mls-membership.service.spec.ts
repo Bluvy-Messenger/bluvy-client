@@ -283,6 +283,18 @@ describe('MlsMembershipService — commit lock behavior (provisionDevice / remov
       expect(mockRepo.consumeOwnKeyPackage).toHaveBeenCalledWith('device-new');
     });
 
+    it('provisionDevice refuses a key package that names another user or device, and commits nothing', async () => {
+      const { cs, stateB64 } = await makeInitialGroup(CONV_ID, `${USER.did}#${DEVICE.id}`);
+      fakeStorage.seed(SCOPE, baseState({ [CONV_ID]: stateB64 }));
+      mockRepo.acquireCommitLock.and.returnValue(Promise.resolve({ acquired: true }));
+
+      for (const identity of ['did:plc:mallory#device-new', `${USER.did}#device-ghost`]) {
+        mockRepo.consumeOwnKeyPackage.and.returnValue(Promise.resolve({ keyPackage: await makeKeyPackageB64(identity, cs), deviceId: 'device-new' }));
+        await expectAsync(service.provisionDevice('device-new', CONV_ID, USER, DEVICE)).toBeRejectedWithError(/identity mismatch/);
+      }
+      expect(mockRepo.postCommit).not.toHaveBeenCalled();
+    });
+
     it('detects a lost commit race after posting and resyncs onto the winning commit instead of forking', async () => {
       const identity = `${USER.did}#${DEVICE.id}`;
       const { cs, stateB64: initialStateB64 } = await makeInitialGroup(CONV_ID, identity);
@@ -290,7 +302,7 @@ describe('MlsMembershipService — commit lock behavior (provisionDevice / remov
 
       mockRepo.acquireCommitLock.and.returnValue(Promise.resolve({ acquired: true }));
 
-      const loserKpB64 = await makeKeyPackageB64('did:plc:bob#device-loser', cs);
+      const loserKpB64 = await makeKeyPackageB64('did:plc:alice#device-loser', cs);
       mockRepo.consumeOwnKeyPackage.and.returnValue(Promise.resolve({ keyPackage: loserKpB64, deviceId: 'device-loser' }));
 
       // Another device races for the SAME epoch (built independently from the
@@ -311,7 +323,7 @@ describe('MlsMembershipService — commit lock behavior (provisionDevice / remov
       const identities = memberIdentities(finalState!.groupStates[CONV_ID]!);
 
       expect(identities).toContain('did:plc:bob#device-winner');
-      expect(identities).not.toContain('did:plc:bob#device-loser');
+      expect(identities).not.toContain('did:plc:alice#device-loser');
     });
 
     // Forensic audit finding F10: the lost-race rollback used to unconditionally
@@ -325,7 +337,7 @@ describe('MlsMembershipService — commit lock behavior (provisionDevice / remov
       fakeStorage.seed(SCOPE, baseState({ [CONV_ID]: initialStateB64 }));
 
       mockRepo.acquireCommitLock.and.returnValue(Promise.resolve({ acquired: true }));
-      const loserKpB64 = await makeKeyPackageB64('did:plc:bob#device-loser', cs);
+      const loserKpB64 = await makeKeyPackageB64('did:plc:alice#device-loser', cs);
       mockRepo.consumeOwnKeyPackage.and.returnValue(Promise.resolve({ keyPackage: loserKpB64, deviceId: 'device-loser' }));
 
       const winner = await commitAdd(initialStateB64, cs, 'did:plc:bob#device-winner');
@@ -373,11 +385,11 @@ describe('MlsMembershipService — commit lock behavior (provisionDevice / remov
     it('skips without posting a commit when the target device is already a member of the tree (TOCTOU guard)', async () => {
       const identity = `${USER.did}#${DEVICE.id}`;
       const { cs, stateB64: initialStateB64 } = await makeInitialGroup(CONV_ID, identity);
-      const added = await commitAdd(initialStateB64, cs, 'did:plc:bob#device-existing');
+      const added = await commitAdd(initialStateB64, cs, 'did:plc:alice#device-existing');
       fakeStorage.seed(SCOPE, baseState({ [CONV_ID]: added.newStateB64 }));
 
       mockRepo.acquireCommitLock.and.returnValue(Promise.resolve({ acquired: true }));
-      const kpB64 = await makeKeyPackageB64('did:plc:bob#device-existing', cs);
+      const kpB64 = await makeKeyPackageB64('did:plc:alice#device-existing', cs);
       mockRepo.consumeOwnKeyPackage.and.returnValue(Promise.resolve({ keyPackage: kpB64, deviceId: 'device-existing' }));
 
       await service.provisionDevice('device-existing', CONV_ID, USER, DEVICE);
@@ -392,7 +404,7 @@ describe('MlsMembershipService — commit lock behavior (provisionDevice / remov
     it('waits for an in-progress incoming commit to finish applying before starting', async () => {
       const identity = `${USER.did}#${DEVICE.id}`;
       const { cs, stateB64: initialStateB64 } = await makeInitialGroup(CONV_ID, identity);
-      const added = await commitAdd(initialStateB64, cs, 'did:plc:bob#device-stale');
+      const added = await commitAdd(initialStateB64, cs, 'did:plc:alice#device-stale');
       fakeStorage.seed(SCOPE, baseState({ [CONV_ID]: added.newStateB64 }));
 
       let resolveIncoming!: () => void;
@@ -420,7 +432,7 @@ describe('MlsMembershipService — commit lock behavior (provisionDevice / remov
     it('skips cleanly without building a commit when the lock is held by another device', async () => {
       const identity = `${USER.did}#${DEVICE.id}`;
       const { cs, stateB64: initialStateB64 } = await makeInitialGroup(CONV_ID, identity);
-      const added = await commitAdd(initialStateB64, cs, 'did:plc:bob#device-stale');
+      const added = await commitAdd(initialStateB64, cs, 'did:plc:alice#device-stale');
       fakeStorage.seed(SCOPE, baseState({ [CONV_ID]: added.newStateB64 }));
       mockRepo.acquireCommitLock.and.returnValue(Promise.resolve({ acquired: false }));
 
@@ -433,7 +445,7 @@ describe('MlsMembershipService — commit lock behavior (provisionDevice / remov
     it('proceeds to build a commit once the lock is acquired', async () => {
       const identity = `${USER.did}#${DEVICE.id}`;
       const { cs, stateB64: initialStateB64 } = await makeInitialGroup(CONV_ID, identity);
-      const added = await commitAdd(initialStateB64, cs, 'did:plc:bob#device-stale');
+      const added = await commitAdd(initialStateB64, cs, 'did:plc:alice#device-stale');
       fakeStorage.seed(SCOPE, baseState({ [CONV_ID]: added.newStateB64 }));
       mockRepo.acquireCommitLock.and.returnValue(Promise.resolve({ acquired: true }));
       mockRepo.consumeOwnKeyPackage.and.returnValue(Promise.reject(new Error('stop-test-sentinel')));
@@ -447,7 +459,7 @@ describe('MlsMembershipService — commit lock behavior (provisionDevice / remov
     it('proceeds anyway when acquiring the lock fails over the network (not treated as denial)', async () => {
       const identity = `${USER.did}#${DEVICE.id}`;
       const { cs, stateB64: initialStateB64 } = await makeInitialGroup(CONV_ID, identity);
-      const added = await commitAdd(initialStateB64, cs, 'did:plc:bob#device-stale');
+      const added = await commitAdd(initialStateB64, cs, 'did:plc:alice#device-stale');
       fakeStorage.seed(SCOPE, baseState({ [CONV_ID]: added.newStateB64 }));
       mockRepo.acquireCommitLock.and.returnValue(Promise.reject(new Error('network down')));
       mockRepo.consumeOwnKeyPackage.and.returnValue(Promise.reject(new Error('stop-test-sentinel')));
@@ -462,7 +474,7 @@ describe('MlsMembershipService — commit lock behavior (provisionDevice / remov
       const { cs, stateB64 } = await makeInitialGroup(CONV_ID, `${USER.did}#${DEVICE.id}`);
       fakeStorage.seed(SCOPE, baseState({ [CONV_ID]: stateB64 }));
       mockRepo.acquireCommitLock.and.returnValue(Promise.resolve({ acquired: true }));
-      const kpB64 = await makeKeyPackageB64('did:plc:bob#device-gone', cs);
+      const kpB64 = await makeKeyPackageB64('did:plc:alice#device-gone', cs);
       mockRepo.consumeOwnKeyPackage.and.returnValue(Promise.resolve({ keyPackage: kpB64, deviceId: 'device-gone' }));
 
       await service.reprovisionLostStateDevice('device-gone', CONV_ID, USER, DEVICE);
@@ -477,11 +489,11 @@ describe('MlsMembershipService — commit lock behavior (provisionDevice / remov
     it('removes the stale leaf and re-adds the device fresh in a single commit, producing a Welcome — where provisionDevice would silently skip', async () => {
       const identity = `${USER.did}#${DEVICE.id}`;
       const { cs, stateB64: initialStateB64 } = await makeInitialGroup(CONV_ID, identity);
-      const added = await commitAdd(initialStateB64, cs, 'did:plc:bob#device-stale');
+      const added = await commitAdd(initialStateB64, cs, 'did:plc:alice#device-stale');
       fakeStorage.seed(SCOPE, baseState({ [CONV_ID]: added.newStateB64 }));
 
       mockRepo.acquireCommitLock.and.returnValue(Promise.resolve({ acquired: true }));
-      const freshKpB64 = await makeKeyPackageB64('did:plc:bob#device-stale', cs);
+      const freshKpB64 = await makeKeyPackageB64('did:plc:alice#device-stale', cs);
       mockRepo.consumeOwnKeyPackage.and.returnValue(Promise.resolve({ keyPackage: freshKpB64, deviceId: 'device-stale' }));
       mockRepo.postCommit.and.callFake((_convId: string, commit: string, epoch: number) => Promise.resolve({
         id: 'commit-1', conversationId: CONV_ID, senderDeviceId: DEVICE.id, commit, epoch, createdAt: Date.now(),
@@ -497,17 +509,17 @@ describe('MlsMembershipService — commit lock behavior (provisionDevice / remov
 
       const finalState = await fakeStorage.load<StoredMlsState>(SCOPE);
       const identities = memberIdentities(finalState!.groupStates[CONV_ID]!);
-      expect(identities.filter(id => id === 'did:plc:bob#device-stale').length).toBe(1);
+      expect(identities.filter(id => id === 'did:plc:alice#device-stale').length).toBe(1);
     });
 
     it('detects a lost commit race after posting and resyncs onto the winning commit instead of forking', async () => {
       const identity = `${USER.did}#${DEVICE.id}`;
       const { cs, stateB64: initialStateB64 } = await makeInitialGroup(CONV_ID, identity);
-      const added = await commitAdd(initialStateB64, cs, 'did:plc:bob#device-stale');
+      const added = await commitAdd(initialStateB64, cs, 'did:plc:alice#device-stale');
       fakeStorage.seed(SCOPE, baseState({ [CONV_ID]: added.newStateB64 }));
 
       mockRepo.acquireCommitLock.and.returnValue(Promise.resolve({ acquired: true }));
-      const freshKpB64 = await makeKeyPackageB64('did:plc:bob#device-stale', cs);
+      const freshKpB64 = await makeKeyPackageB64('did:plc:alice#device-stale', cs);
       mockRepo.consumeOwnKeyPackage.and.returnValue(Promise.resolve({ keyPackage: freshKpB64, deviceId: 'device-stale' }));
 
       // Another device races for the SAME epoch (built independently from the

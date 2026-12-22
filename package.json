@@ -47,6 +47,7 @@
     "@noble/ciphers": "2.1.1",
     "@noble/curves": "2.0.1",
     "@noble/hashes": "^2.2.0",
+    "bluvy-crypto": "file:bluvy-crypto-0.4.0.tgz",
     "ionicons": "^7.0.0",
     "rxjs": "~7.8.0",
     "socket.io-client": "^4.8.3",
