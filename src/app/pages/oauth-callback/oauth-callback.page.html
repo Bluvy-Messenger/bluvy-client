@@ -7,15 +7,15 @@
       <h1 class="login-page__title">Bluvy</h1>
     </div>
 
-    @if (error) {
+    @if (failed) {
       <div class="login-page__form">
-        <p class="form-error">{{ error }}</p>
-        <button class="login-btn" routerLink="/login">Réessayer</button>
+        <p class="form-error">{{ 'login.error.failed' | translate }}</p>
+        <button class="login-btn" routerLink="/login">{{ 'conversation.retry' | translate }}</button>
       </div>
     } @else {
       <div class="loading-center">
         <div class="spinner"></div>
-        <p class="loading-text">Connexion en cours…</p>
+        <p class="loading-text">{{ 'login.pending' | translate }}</p>
       </div>
     }
   </div>

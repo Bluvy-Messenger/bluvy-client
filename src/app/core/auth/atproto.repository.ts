@@ -1,27 +1,18 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
-import { AtpAgent } from '@atproto/api';
 import { ApiClientService } from '../infrastructure/api-client.service';
-import type { AtprotoLoginResult, DidDocument } from './atproto.service';
 import type { BlueskyProfile } from '../contact/contact.types';
+
+interface DidDocument {
+  service?: Array<{
+    type:            string;
+    serviceEndpoint: string;
+  }>;
+}
 
 @Injectable({ providedIn: 'root' })
 export class AtprotoRepository {
   private readonly apiClient = inject(ApiClientService);
-
-  async login(handle: string, password: string): Promise<AtprotoLoginResult> {
-    const did    = await this.resolveHandleToDid(handle);
-    const pdsUrl = await this.resolveDidToPds(did);
-
-    const agent  = new AtpAgent({ service: pdsUrl });
-    const result = await agent.login({ identifier: handle, password });
-
-    return {
-      accessJwt: result.data.accessJwt,
-      did:       result.data.did,
-      handle:    result.data.handle,
-    };
-  }
 
   async resolveDidToPds(did: string): Promise<string> {
     const didDocUrl = this.buildDidDocUrl(did);

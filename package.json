@@ -27,7 +27,6 @@
     "@angular/service-worker": "20.3.25",
     "@aparajita/capacitor-secure-storage": "^8.0.0",
     "@atproto/api": "^0.20.16",
-    "@atproto/oauth-client-browser": "^0.4.5",
     "@capacitor-community/sqlite": "^8.1.0",
     "@capacitor/android": "^8.4.1",
     "@capacitor/app": "8.1.0",

@@ -36,6 +36,6 @@ export class SettingsBadgePage implements OnInit {
   select(value: BadgeVisibility): void {
     const did = this.authSvc.currentUser()?.did;
     if (!did) return;
-    void this.badgeSvc.setShowButtonTo(value, did, this.authSvc.currentDevice()?.id);
+    void this.badgeSvc.setShowButtonTo(value, did);
   }
 }

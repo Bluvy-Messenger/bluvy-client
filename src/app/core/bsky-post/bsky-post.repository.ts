@@ -7,13 +7,6 @@ import { toBskyPostView } from './bsky-post.mapper';
 import type { BskyPostUrlMatch } from './bsky-post-url.util';
 import type { BskyPostView } from './bsky-post.types';
 
-// app.bsky.* query lexicons live on the AppView, not the PDS -- same reason
-// sendBlueskyDM() proxies to did:web:api.bsky.chat for chat.bsky.convo.*.
-// Not every PDS proxies app.bsky.* reads the same way (confirmed: a 401 from
-// a third-party PDS here), so this is a best-effort first attempt only --
-// see fetchPost()'s fallback to the public AppView below.
-const APPVIEW_PROXY_HEADER = { 'atproto-proxy': 'did:web:api.bsky.app#bsky_appview' };
-
 @Injectable({ providedIn: 'root' })
 export class BskyPostRepository {
   private atprotoRepoSvc  = inject(AtprotoRepoService);
@@ -49,32 +42,11 @@ export class BskyPostRepository {
     }
     const atUri = `at://${did}/app.bsky.feed.post/${match.rkey}`;
 
-    const viaAgent = await this.fetchViaAuthenticatedAgent(atUri);
-    if (viaAgent) return viaAgent;
-
-    // Some PDSes (self-hosted or third-party, e.g. eurosky.social) reject or
-    // don't support proxying app.bsky.* reads for this OAuth session -- fall
-    // back to the public, unauthenticated AppView (same host already used by
-    // AtprotoRepository.getFollows/resolveHandleToDid elsewhere in this app).
-    // Only downside: no viewer state, so the like button starts unliked even
-    // if the user already liked the post from elsewhere.
-    return this.fetchViaPublicAppView(atUri);
-  }
-
-  private async fetchViaAuthenticatedAgent(atUri: string): Promise<BskyPostView | null> {
-    const agent = this.atprotoRepoSvc.getAgent();
-    if (!agent) return null;
-
-    try {
-      const res = await agent.app.bsky.feed.getPosts(
-        { uris: [atUri] },
-        { headers: APPVIEW_PROXY_HEADER },
-      );
-      const raw = res.data.posts[0] as AppBskyFeedDefs.PostView | undefined;
-      return raw ? toBskyPostView(raw) : null;
-    } catch {
-      return null;
-    }
+    const [post, mine] = await Promise.all([
+      this.fetchViaPublicAppView(atUri),
+      this.atprotoRepoSvc.getMine(atUri).catch(() => ({ like: null, repost: null })),
+    ]);
+    return post && { ...post, viewerLikeKey: mine.like, viewerRepostKey: mine.repost };
   }
 
   private async fetchViaPublicAppView(atUri: string): Promise<BskyPostView | null> {

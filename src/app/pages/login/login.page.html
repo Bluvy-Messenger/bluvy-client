@@ -14,27 +14,8 @@
       </div>
 
       <div class="login-page__form">
-        <div class="form-field">
-          <label class="form-field__label" for="login-handle">{{ 'login.handle.label' | translate }}</label>
-          <input
-            id="login-handle"
-            class="form-field__input"
-            type="text"
-            [placeholder]="'login.handle.placeholder' | translate"
-            autocomplete="username"
-            autocorrect="off"
-            autocapitalize="none"
-            spellcheck="false"
-            maxlength="256"
-            [value]="handle"
-            (input)="handle = $any($event.target).value"
-            [attr.aria-invalid]="error ? 'true' : null"
-            [attr.aria-describedby]="error ? 'login-handle-error' : null"
-          />
-        </div>
-
         @if (error) {
-          <p class="form-error" id="login-handle-error" role="alert">{{ error }}</p>
+          <p class="form-error" role="alert">{{ error }}</p>
         }
 
         <button

@@ -126,7 +126,7 @@ export function toBskyPostView(raw: AppBskyFeedDefs.PostView): BskyPostView {
     repostCount: raw.repostCount ?? 0,
     likeCount: raw.likeCount ?? 0,
     quoteCount: raw.quoteCount ?? 0,
-    viewerLikeUri: raw.viewer?.like ?? null,
-    viewerRepostUri: raw.viewer?.repost ?? null,
+    viewerLikeKey: null,
+    viewerRepostKey: null,
   };
 }

@@ -1,5 +1,5 @@
 import { Injectable, inject, signal } from '@angular/core';
-import { OAuthService } from '../auth/oauth.service';
+import { TokenRepository } from '../infrastructure/token.repository';
 import { AtprotoRepoService } from '../auth/atproto-repo.service';
 import { EmbedPreferencesCacheRepository } from './embed-preferences-cache.repository';
 import { EmbedPreferencesRecord } from './embed-preferences.types';
@@ -22,11 +22,15 @@ function mergeWithDefaults(record: EmbedPreferencesRecord | null): Record<EmbedP
   return merged;
 }
 
+function toRecord(providers: Partial<Record<EmbedProviderId, boolean>>): EmbedPreferencesRecord {
+  return { $type: 'com.bluvy.preferences.embeds', schemaVersion: SCHEMA_VERSION, providers, updatedAt: new Date().toISOString() };
+}
+
 @Injectable({ providedIn: 'root' })
 export class EmbedPreferencesService {
-  private oauth = inject(OAuthService);
-  private repo  = inject(AtprotoRepoService);
-  private cache = inject(EmbedPreferencesCacheRepository);
+  private tokens = inject(TokenRepository);
+  private repo   = inject(AtprotoRepoService);
+  private cache  = inject(EmbedPreferencesCacheRepository);
 
   readonly preferences = signal<Record<EmbedProviderId, boolean>>({ ...EMBED_PROVIDER_DEFAULTS });
   readonly loadState    = signal<'idle' | 'cache' | 'synced' | 'stale-fallback'>('idle');
@@ -39,7 +43,7 @@ export class EmbedPreferencesService {
 
   /** Fast, local-only load — must never block on network. */
   async bootstrap(): Promise<void> {
-    const did = this.oauth.session?.sub;
+    const did = await this.tokens.getActiveDid();
     if (!did) return;
 
     const cached = await this.cache.getCached(did);
@@ -54,10 +58,11 @@ export class EmbedPreferencesService {
 
   /** Background refresh from the user's PDS — fire-and-forget from callers. */
   async refreshFromPds(): Promise<void> {
-    const did = this.oauth.session?.sub;
+    const did = await this.tokens.getActiveDid();
     if (!did) return;
 
-    const record = await this.repo.getEmbedPreferences();
+    const settings = await this.repo.getSettings().catch(() => null);
+    const record   = settings && toRecord(settings.embeds);
 
     if (record) {
       this.lastCachedRecord = record;
@@ -67,7 +72,7 @@ export class EmbedPreferencesService {
       return;
     }
 
-    // Record not found or PDS unreachable — never treat as "allow everything".
+    // PDS unreachable — never treat as "allow everything".
     if (this.lastCachedRecord) return; // keep whatever the cache already applied
     this.preferences.set({ ...EMBED_PROVIDER_DEFAULTS });
     this.loadState.set('stale-fallback');
@@ -78,20 +83,15 @@ export class EmbedPreferencesService {
    * "load once" override, which never touches this service or the PDS.
    */
   async setAlwaysAllow(provider: EmbedProviderId, enabled: boolean): Promise<void> {
-    const did = this.oauth.session?.sub;
+    const did = await this.tokens.getActiveDid();
     if (!did) throw new Error('No active ATProto session');
 
     const nextProviders = { ...this.preferences(), [provider]: enabled };
     this.preferences.set(nextProviders); // instant UI feedback
 
-    const record: EmbedPreferencesRecord = {
-      $type: 'com.bluvy.preferences.embeds',
-      schemaVersion: SCHEMA_VERSION,
-      providers: nextProviders,
-      updatedAt: new Date().toISOString(),
-    };
+    const record = toRecord(nextProviders);
 
-    await this.repo.putEmbedPreferences(record); // only cache on confirmed persistence
+    await this.repo.changeSettings({ embeds: { [provider]: enabled } }); // only cache on confirmed persistence
     this.lastCachedRecord = record;
     await this.cache.setCached(did, record);
   }

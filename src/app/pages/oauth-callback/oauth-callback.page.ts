@@ -1,51 +1,38 @@
-import { Component, OnInit, inject } from '@angular/core';
-import { Router, RouterLink } from '@angular/router';
+import { Component, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { IonContent } from '@ionic/angular/standalone';
+import { TranslatePipe } from '@ngx-translate/core';
+import { distinctUntilChanged, map } from 'rxjs';
 import { AuthService } from '../../core/auth/auth.service';
-import { OAuthService } from '../../core/auth/oauth.service';
 
 @Component({
   selector: 'app-oauth-callback',
   templateUrl: 'oauth-callback.page.html',
   styleUrls: ['oauth-callback.page.scss'],
   standalone: true,
-  imports: [IonContent, RouterLink],
+  imports: [IonContent, RouterLink, TranslatePipe],
 })
-export class OauthCallbackPage implements OnInit {
-  private router   = inject(Router);
-  private auth     = inject(AuthService);
-  private oauthSvc = inject(OAuthService);
+export class OauthCallbackPage {
+  private auth = inject(AuthService);
 
-  error = '';
+  failed = false;
 
-  async ngOnInit(): Promise<void> {
-    // APP_INITIALIZER already called client.init() which processed the OAuth code.
-    // The session (if any) is stored in OAuthService — consuming it here avoids
-    // trying to exchange the same code twice (codes are single-use).
-    const session = this.oauthSvc.session;
-    if (session) {
-      try {
-        await this.auth.loginWithOAuthSession(session);
-      } catch (err: unknown) {
-        this.error = err instanceof Error ? err.message : 'Connexion OAuth échouée.';
-      }
-      return;
-    }
+  constructor() {
+    // Ionic keeps the page: a second sign-in may reach this same one.
+    inject(ActivatedRoute).queryParamMap
+      .pipe(map(params => params.get('code')), distinctUntilChanged(), takeUntilDestroyed())
+      .subscribe(code => void this.finish(code));
+  }
 
-    // Fallback: APP_INITIALIZER didn't run or failed — try processing here.
-    // This should not happen in normal operation but provides a safety net.
-    const params = new URLSearchParams(window.location.search);
-    if (params.has('error')) {
-      this.error = params.get('error_description') ?? params.get('error') ?? 'OAuth error';
-      return;
-    }
-    if (params.has('code')) {
-      try {
-        const fallbackSession = await this.oauthSvc.handleCallback(params);
-        await this.auth.loginWithOAuthSession(fallbackSession);
-      } catch (err: unknown) {
-        this.error = err instanceof Error ? err.message : 'Connexion OAuth échouée.';
-      }
+  private async finish(code: string | null): Promise<void> {
+    this.failed = false;
+    try {
+      if (!code) throw new Error('No code');
+      await this.auth.completeSignIn(code);
+    } catch (err) {
+      console.error('[OauthCallbackPage] sign-in failed:', err);
+      this.failed = true;
     }
   }
 }

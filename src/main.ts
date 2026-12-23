@@ -26,7 +26,7 @@ import { bootstrapApplication } from '@angular/platform-browser';
 import { RouteReuseStrategy, provideRouter, withPreloading, PreloadAllModules } from '@angular/router';
 import { IonicRouteStrategy, provideIonicAngular, ToastController } from '@ionic/angular/standalone';
 import { provideHttpClient } from '@angular/common/http';
-import { Injectable, ErrorHandler, inject, isDevMode, APP_INITIALIZER } from '@angular/core';
+import { Injectable, ErrorHandler, inject, isDevMode } from '@angular/core';
 import { environment } from './environments/environment';
 
 import { routes } from './app/app.routes';
@@ -34,7 +34,6 @@ import { AppComponent } from './app/app.component';
 import { MlsCoordinatorBase } from './app/core/mls/coordinator/mls-coordinator.base';
 import { MlsCoordinatorService } from './app/core/mls/coordinator/mls-coordinator.service';
 import { provideServiceWorker } from '@angular/service-worker';
-import { OAuthService } from './app/core/auth/oauth.service';
 import { Capacitor } from '@capacitor/core';
 import { provideTranslateService } from '@ngx-translate/core';
 import { provideTranslateHttpLoader } from '@ngx-translate/http-loader';
@@ -104,12 +103,6 @@ void checkAndClearCache().then((reloading) => {
       provideRouter(routes, withPreloading(PreloadAllModules)),
       provideHttpClient(),
       { provide: MlsCoordinatorBase, useExisting: MlsCoordinatorService },
-      {
-        provide: APP_INITIALIZER,
-        useFactory: (oauthSvc: OAuthService) => () => oauthSvc.tryHandleInit(),
-        deps: [OAuthService],
-        multi: true,
-      },
       // custom-service-worker.js wraps ngsw-worker.js (importScripts) and adds
       // Web Push handling on top — asset caching behavior is unchanged.
       provideServiceWorker('custom-service-worker.js', {

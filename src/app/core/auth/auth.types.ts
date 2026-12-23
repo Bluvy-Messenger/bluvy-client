@@ -5,17 +5,6 @@ export interface UserProfile {
   avatarUrl:   string | null;
 }
 
-export interface AuthResponse {
-  accessToken:  string;
-  refreshToken: string;
-  user:         UserProfile;
-  device: {
-    id:       string;
-    name:     string;
-    platform: string;
-  };
-}
-
 export interface AuthSessionResponse {
   user:   UserProfile;
   device: {
@@ -25,7 +14,7 @@ export interface AuthSessionResponse {
   };
 }
 
-export interface RefreshResponse {
+export interface AppTokens {
   accessToken:  string;
   refreshToken: string;
 }

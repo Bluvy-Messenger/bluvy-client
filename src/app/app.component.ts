@@ -36,6 +36,7 @@ import {
 } from 'ionicons/icons';
 import { AuthService } from './core/auth/auth.service';
 import { OAuthService } from './core/auth/oauth.service';
+import { ApiClientService } from './core/infrastructure/api-client.service';
 import { SocketService } from './core/infrastructure/socket.service';
 import { DeviceProvisioningService } from './core/device/device-provisioning.service';
 import { KeyPackageService } from './core/mls/key-package/key-package.service';
@@ -63,6 +64,7 @@ import type { WelcomeNewPayload } from './core/infrastructure/socket.types';
 export class AppComponent implements OnInit, OnDestroy {
   private authSvc      = inject(AuthService);
   private oauthSvc     = inject(OAuthService);
+  private apiClient    = inject(ApiClientService);
   private alertCtrl    = inject(AlertController);
   private socketSvc    = inject(SocketService);
   private provisionSvc = inject(DeviceProvisioningService);
@@ -110,14 +112,9 @@ export class AppComponent implements OnInit, OnDestroy {
       bookmark, bookmarkOutline, pin, pinOutline, cloudDoneOutline, timeOutline, lockClosed, arrowUpOutline,
     });
 
-    // OAuthService.sessionUnavailable flips true when a PDS-touching feature
-    // (declaration sync, embed prefs, badge visibility) found the backend
-    // session valid but couldn't restore an ATProto OAuth session for it --
-    // two independent credentials that can desync. Only a fresh interactive
-    // OAuth authorization (PKCE redirect) can fix that, so prompt once per
-    // app session rather than failing silently at each call site.
+    // Asked once per app session.
     effect(() => {
-      const unavailable = this.oauthSvc.sessionUnavailable();
+      const unavailable = this.apiClient.pdsAccessLost();
       if (unavailable && this.authSvc.isAuthenticated() && !this.reconnectPrompted) {
         this.reconnectPrompted = true;
         void this.promptReconnectAtproto();
@@ -346,9 +343,9 @@ export class AppComponent implements OnInit, OnDestroy {
         {
           text: this.i18n.instant('atproto.reconnect.confirm'),
           handler: () => {
-            // Allow re-prompting if this attempt doesn't actually resolve it
-            // (e.g. the user cancels the OAuth redirect).
+            // Asked again if this attempt doesn't resolve it.
             this.reconnectPrompted = false;
+            this.apiClient.pdsAccessLost.set(false);
             void this.oauthSvc.signIn(handle);
           },
         },

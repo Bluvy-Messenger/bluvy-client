@@ -203,7 +203,7 @@ export class NotesService {
         new Date(item.createdAt).toISOString(),
       );
 
-      const res = await this.repository.putRecord(item.id, envelope);
+      const res = await this.repository.putRecord(item.id, envelope, item.cid);
 
       const syncedItem: NoteItem = {
         ...item,
@@ -239,15 +239,15 @@ export class NotesService {
       const remoteItems: NoteItem[] = [];
 
       do {
-        const page = await this.repository.listRecords(cursor, 100);
-        for (const record of page.records) {
+        const page = await this.repository.listRecords(cursor);
+        for (const record of page.data) {
           try {
             const plain = await decryptNotePayload(pnk, record.value);
             const createdAt = new Date(record.value.createdAt).getTime();
             const updatedAt = new Date(record.value.updatedAt).getTime();
 
             remoteItems.push({
-              id: record.rkey,
+              id: record.id,
               cid: record.cid,
               text: plain.text,
               tags: plain.tags ?? [],
@@ -262,7 +262,7 @@ export class NotesService {
             // Note could not be decrypted (wrong generation or corrupted)
           }
         }
-        cursor = page.cursor;
+        cursor = page.cursor ?? undefined;
       } while (cursor);
 
       // Reconcile with local items

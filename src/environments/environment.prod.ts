@@ -1,11 +1,10 @@
 export const environment = {
   production:    true,
   version:       '1.0.15.9',
-  apiUrl:        'https://bluvy.app/api',
+  // The site: people sign in there, in the system browser.
+  webUrl:        'https://messenger.bluvy.app',
+  apiUrl:        'https://messenger.bluvy.app',
   socketUrl:     'https://bluvy.app',
-  oauthClientId: 'https://messenger.bluvy.app/client-metadata.json',
-  // aud for com.atproto.server.getServiceAuth — must match backend's ATPROTO_SERVICE_DID.
-  oauthServiceDid: 'did:web:bluvy.app',
   // Web Push VAPID public key — must match VAPID_PUBLIC_KEY in the
   // production backend's env. Generate a dedicated production pair with
   // `npx web-push generate-vapid-keys` (do not reuse the dev pair from

@@ -45,9 +45,9 @@ describe('NotesService', () => {
     localStoreSpy.deleteNote.and.resolveTo();
     localStoreSpy.clearAll.and.resolveTo();
 
-    repoSpy.putRecord.and.resolveTo({ uri: 'at://did:plc:test/app.bluvy.note/rkey1', cid: 'bafytest' });
+    repoSpy.putRecord.and.resolveTo({ cid: 'bafytest' });
     repoSpy.deleteRecord.and.resolveTo();
-    repoSpy.listRecords.and.resolveTo({ records: [] });
+    repoSpy.listRecords.and.resolveTo({ data: [], cursor: null });
 
     secureStorageSpy.loadMbk.and.resolveTo({
       bytes: new Uint8Array(mockMbkBytes),

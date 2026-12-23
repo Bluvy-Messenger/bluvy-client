@@ -8,7 +8,6 @@ import { TokenRepository } from '../infrastructure/token.repository';
 import { AuthService } from '../auth/auth.service';
 import { ROUTES } from '../routes';
 import { KeyPackageService } from '../mls/key-package/key-package.service';
-import { AppPreferencesSyncService } from '../services/app-preferences-sync.service';
 import { environment } from '../../../environments/environment';
 
 @Injectable({ providedIn: 'root' })
@@ -282,7 +281,6 @@ export class PushNotificationService {
 
   async setPushEnabled(enabled: boolean): Promise<void> {
     localStorage.setItem('notifications_push_enabled', String(enabled));
-    try { this.injector.get(AppPreferencesSyncService).scheduleSave(); } catch { /* ignore */ }
 
     if (Capacitor.isNativePlatform()) {
       if (enabled) {

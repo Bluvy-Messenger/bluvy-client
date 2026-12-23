@@ -9,7 +9,6 @@ import { ContactsService } from '../contact/contacts.service';
 import { MessageCacheService, CachedMessage } from '../conversation/message-cache.service';
 import { MlsCoordinatorBase } from '../mls/coordinator/mls-coordinator.base';
 import { TranslateService } from '@ngx-translate/core';
-import { AppPreferencesSyncService } from '../services/app-preferences-sync.service';
 import { ROUTES } from '../routes';
 
 @Injectable({ providedIn: 'root' })
@@ -219,7 +218,6 @@ export class NotificationService {
 
   setInAppEnabled(enabled: boolean): void {
     localStorage.setItem('notifications_in_app_enabled', String(enabled));
-    try { this.injector.get(AppPreferencesSyncService).scheduleSave(); } catch { /* ignore */ }
   }
 
   setInAppNotificationsEnabled(enabled: boolean): void {

@@ -34,12 +34,12 @@ export class BskyPostCardComponent implements OnInit {
   // Optimistic like/repost toggles
   readonly liked       = signal(false);
   readonly likeCount   = signal(0);
-  readonly likeUri     = signal<string | null>(null);
+  readonly likeKey     = signal<string | null>(null);
   readonly likePending = signal(false);
 
   readonly reposted       = signal(false);
   readonly repostCount    = signal(0);
-  readonly repostUri      = signal<string | null>(null);
+  readonly repostKey      = signal<string | null>(null);
   readonly repostPending  = signal(false);
 
   readonly composerOpen       = signal(false);
@@ -63,12 +63,12 @@ export class BskyPostCardComponent implements OnInit {
     }
 
     this.post.set(post);
-    this.liked.set(!!post.viewerLikeUri);
+    this.liked.set(!!post.viewerLikeKey);
     this.likeCount.set(post.likeCount);
-    this.likeUri.set(post.viewerLikeUri);
-    this.reposted.set(!!post.viewerRepostUri);
+    this.likeKey.set(post.viewerLikeKey);
+    this.reposted.set(!!post.viewerRepostKey);
     this.repostCount.set(post.repostCount);
-    this.repostUri.set(post.viewerRepostUri);
+    this.repostKey.set(post.viewerRepostKey);
     this.state.set('loaded');
   }
 
@@ -77,24 +77,24 @@ export class BskyPostCardComponent implements OnInit {
     if (!post || this.likePending()) return;
 
     const wasLiked = this.liked();
-    const prevUri = this.likeUri();
+    const prevKey = this.likeKey();
 
     this.liked.set(!wasLiked);
     this.likeCount.update(c => c + (wasLiked ? -1 : 1));
     this.likePending.set(true);
 
     try {
-      if (wasLiked && prevUri) {
-        await this.atprotoSvc.unlikePost(prevUri);
-        this.likeUri.set(null);
+      if (wasLiked && prevKey) {
+        await this.atprotoSvc.removeFromPost('like', prevKey);
+        this.likeKey.set(null);
       } else if (!wasLiked) {
-        const uri = await this.atprotoSvc.likePost(post.uri, post.cid);
-        this.likeUri.set(uri);
+        const key = await this.atprotoSvc.addToPost('like', post.uri, post.cid);
+        this.likeKey.set(key);
       }
     } catch {
       this.liked.set(wasLiked);
       this.likeCount.update(c => c + (wasLiked ? 1 : -1));
-      this.likeUri.set(prevUri);
+      this.likeKey.set(prevKey);
     } finally {
       this.likePending.set(false);
     }
@@ -105,24 +105,24 @@ export class BskyPostCardComponent implements OnInit {
     if (!post || this.repostPending()) return;
 
     const wasReposted = this.reposted();
-    const prevUri = this.repostUri();
+    const prevKey = this.repostKey();
 
     this.reposted.set(!wasReposted);
     this.repostCount.update(c => c + (wasReposted ? -1 : 1));
     this.repostPending.set(true);
 
     try {
-      if (wasReposted && prevUri) {
-        await this.atprotoSvc.unrepostPost(prevUri);
-        this.repostUri.set(null);
+      if (wasReposted && prevKey) {
+        await this.atprotoSvc.removeFromPost('repost', prevKey);
+        this.repostKey.set(null);
       } else if (!wasReposted) {
-        const uri = await this.atprotoSvc.repostPost(post.uri, post.cid);
-        this.repostUri.set(uri);
+        const key = await this.atprotoSvc.addToPost('repost', post.uri, post.cid);
+        this.repostKey.set(key);
       }
     } catch {
       this.reposted.set(wasReposted);
       this.repostCount.update(c => c + (wasReposted ? 1 : -1));
-      this.repostUri.set(prevUri);
+      this.repostKey.set(prevKey);
     } finally {
       this.repostPending.set(false);
     }

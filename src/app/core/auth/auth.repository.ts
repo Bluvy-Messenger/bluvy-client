@@ -1,43 +1,39 @@
 import { Injectable, inject } from '@angular/core';
-import { ApiClientService } from '../infrastructure/api-client.service';
-import type { UserProfile, AuthResponse, AuthSessionResponse, RefreshResponse } from './auth.types';
+import { ApiClientService, type ApiHttpOptions } from '../infrastructure/api-client.service';
+import type { AppTokens, AuthSessionResponse } from './auth.types';
+
+/** For an account that is not the active one, or not yet. */
+const as = (accessToken: string): ApiHttpOptions => ({ skipAuth: true, headers: { Authorization: `Bearer ${accessToken}` } });
 
 @Injectable({ providedIn: 'root' })
 export class AuthRepository {
   private apiClient = inject(ApiClientService);
 
-  // atprotoAccessToken now carries a com.atproto.server.getServiceAuth token
-  // (short-lived, account-signed), not the raw OAuth access token.
-  async login(
-    atprotoAccessToken: string,
-    did:                string,
-    deviceId:           string,
-    deviceName:         string,
-    platform:           string,
-  ): Promise<AuthResponse> {
-    return this.apiClient.post<AuthResponse>('/v1/auth/login', {
-      atprotoAccessToken,
-      did,
-      deviceId,
-      deviceName,
-      platform,
-      app: 'messenger',
-    }, { skipAuth: true });
+  async token(code: string, verifier: string): Promise<AppTokens> {
+    return this.apiClient.post<AppTokens>('/v1/auth/token', { code, verifier }, { skipAuth: true });
   }
 
-  async getSession(): Promise<AuthSessionResponse> {
-    return this.apiClient.get<AuthSessionResponse>('/v1/auth/me');
+  async getSession(accessToken?: string): Promise<AuthSessionResponse> {
+    return this.apiClient.get<AuthSessionResponse>('/v1/auth/me', accessToken ? as(accessToken) : undefined);
   }
 
-  async logout(): Promise<void> {
-    await this.apiClient.post('/v1/auth/logout', {});
-  }
-
-  async refresh(refreshToken: string): Promise<RefreshResponse> {
-    return this.apiClient.post<RefreshResponse>(
-      '/v1/auth/refresh',
-      { refreshToken },
-      { skipAuth: true },
+  async registerDevice(
+    accessToken: string,
+    device:      { id: string; name: string; platform: string },
+  ): Promise<{ id: string; name: string; platform: string }> {
+    const { id: deviceId, name, platform } = device;
+    const res = await this.apiClient.put<{ device: { id: string; name: string; platform: string } }>(
+      '/v1/devices/current', { deviceId, name, platform }, as(accessToken),
     );
+    return res.device;
+  }
+
+  /** @param erased whether the account's keys and messages are gone from this device */
+  async logout(erased: boolean, accessToken?: string): Promise<void> {
+    await this.apiClient.post('/v1/auth/logout', { erased }, accessToken ? as(accessToken) : undefined);
+  }
+
+  async refresh(refreshToken: string): Promise<AppTokens> {
+    return this.apiClient.post<AppTokens>('/v1/auth/refresh', { refreshToken }, { skipAuth: true });
   }
 }

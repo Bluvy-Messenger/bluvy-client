@@ -1,4 +1,4 @@
-import { Injectable, inject } from '@angular/core';
+import { Injectable, inject, signal } from '@angular/core';
 import {
   HttpBackend,
   HttpClient,
@@ -7,11 +7,9 @@ import {
   HttpErrorResponse,
 } from '@angular/common/http';
 import { Capacitor, CapacitorHttp } from '@capacitor/core';
-import { Router } from '@angular/router';
-import { firstValueFrom, timeout } from 'rxjs';
+import { Subject, firstValueFrom, timeout } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { TokenRepository } from './token.repository';
-import { ROUTES } from '../routes';
 
 export interface ApiHttpOptions {
   headers?:  Record<string, string>;
@@ -23,7 +21,12 @@ export interface ApiHttpOptions {
 export class ApiClientService {
   private readonly http   = new HttpClient(inject(HttpBackend));
   private readonly tokens = inject(TokenRepository);
-  private readonly router = inject(Router);
+
+  /** The active account's session is over. deviceRevoked: disconnected from elsewhere, its data must go. */
+  readonly sessionEnded$ = new Subject<{ did: string | null; deviceRevoked: boolean }>();
+
+  /** The server lost its access to the account's PDS: only signing in again gives it back. */
+  readonly pdsAccessLost = signal(false);
 
   private refreshing: Promise<boolean> | null = null;
 
@@ -51,11 +54,10 @@ export class ApiClientService {
   // auth-header handling as the JSON methods. A plain <img src> can't attach
   // a Bearer token, so binary resources behind authenticate must go through here.
   async getBlob(path: string, options?: ApiHttpOptions): Promise<Blob> {
-    const url     = this.buildUrl(path);
-    const headers = await this.buildHeaders(options);
-    return Capacitor.isNativePlatform()
+    const url = this.buildUrl(path);
+    return this.withSession(options, headers => Capacitor.isNativePlatform()
       ? this.sendNativeBlob(url, headers, options?.params)
-      : this.sendWebBlob(url, headers, options?.params);
+      : this.sendWebBlob(url, headers, options?.params));
   }
 
   private async request<T>(
@@ -64,11 +66,18 @@ export class ApiClientService {
     body?:    unknown,
     options?: ApiHttpOptions,
   ): Promise<T> {
-    const url     = this.buildUrl(path);
+    const url = this.buildUrl(path);
+    return this.withSession(options, headers => this.send<T>(method, url, body, headers, options?.params));
+  }
+
+  private async withSession<T>(
+    options: ApiHttpOptions | undefined,
+    send:    (headers: Record<string, string>) => Promise<T>,
+  ): Promise<T> {
     const headers = await this.buildHeaders(options);
 
     try {
-      return await this.send<T>(method, url, body, headers, options?.params);
+      return await send(headers);
     } catch (initialErr) {
       let err = initialErr;
 
@@ -79,19 +88,19 @@ export class ApiClientService {
       if (this.isTransient(err)) {
         await new Promise(resolve => setTimeout(resolve, 500));
         try {
-          return await this.send<T>(method, url, body, headers, options?.params);
+          return await send(headers);
         } catch (retryErr) {
           err = retryErr;
         }
       }
 
+      if (ApiClientService.errorCode(err) === 'PDS_ACCESS_REQUIRED') this.pdsAccessLost.set(true);
       if (options?.skipAuth || !this.is401(err)) throw err;
 
       const refreshed = await this.ensureRefresh();
       if (!refreshed) throw err;
 
-      const retryHeaders = await this.buildHeaders(options);
-      return this.send<T>(method, url, body, retryHeaders, options?.params);
+      return send(await this.buildHeaders(options));
     }
   }
 
@@ -223,19 +232,16 @@ export class ApiClientService {
     return new Blob([bytes], { type: contentType });
   }
 
+  static errorCode(err: unknown): string | null {
+    return err instanceof HttpErrorResponse ? err.error?.error?.code ?? null : null;
+  }
+
   private is401(err: unknown): boolean {
     return err instanceof HttpErrorResponse && err.status === 401;
   }
 
-  // Public: the single shared entry point for refreshing the active
-  // account's access token. AuthService.refreshTokens() (proactive timer,
-  // socket connect_error handler) delegates here too, instead of making its
-  // own independent /auth/refresh call -- refresh tokens are one-time-use, so
-  // two uncoordinated concurrent refreshes racing on the same token isn't
-  // just wasted work: the loser gets "invalid or expired" from the backend
-  // (its token was already consumed by the winner) and its failure cleanup
-  // wipes out the winner's freshly-saved valid tokens. This shared in-flight
-  // promise is the only thing in the app that makes the actual HTTP call.
+  // Shared by every caller in the app: of two refreshes at once, the second
+  // would come with a token the first has just replaced.
   ensureRefresh(): Promise<boolean> {
     if (this.refreshing) return this.refreshing;
     this.refreshing = this.doRefresh().finally(() => { this.refreshing = null; });
@@ -243,10 +249,10 @@ export class ApiClientService {
   }
 
   private async doRefresh(): Promise<boolean> {
+    const did = await this.tokens.getActiveDid();
     const refreshToken = await this.tokens.getRefreshToken();
     if (!refreshToken) {
-      await this.tokens.clearTokens();
-      await this.router.navigate([ROUTES.login]);
+      this.sessionEnded$.next({ did, deviceRevoked: false });
       return false;
     }
     try {
@@ -256,20 +262,13 @@ export class ApiClientService {
         { refreshToken },
         { 'Content-Type': 'application/json' },
       );
-      await this.tokens.setAccessToken(resp.accessToken);
-      await this.tokens.setRefreshToken(resp.refreshToken);
+      await this.tokens.setAccessToken(resp.accessToken, did ?? undefined);
+      await this.tokens.setRefreshToken(resp.refreshToken, did ?? undefined);
       return true;
     } catch (err) {
-      // Only clear tokens and force a logout on a genuine rejection (the
-      // refresh token was actually invalid/expired/revoked). A transient
-      // failure (network blip, timeout) must not wipe otherwise-valid
-      // tokens -- this method is now the single shared refresh path for
-      // every trigger in the app (reactive 401, proactive timer, socket
-      // reconnect — see AuthService.refreshTokens()), so being wrong here
-      // affects all of them.
-      if (!this.isTransient(err)) {
-        await this.tokens.clearTokens();
-        await this.router.navigate([ROUTES.login]);
+      // Only the server's refusal ends the session, not a failure to reach it.
+      if (this.is401(err)) {
+        this.sessionEnded$.next({ did, deviceRevoked: ApiClientService.errorCode(err) === 'DEVICE_REVOKED' });
       }
       return false;
     }

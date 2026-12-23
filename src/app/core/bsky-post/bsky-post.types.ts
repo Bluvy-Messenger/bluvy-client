@@ -74,7 +74,7 @@ export interface BskyPostView {
   likeCount: number;
   quoteCount: number;
   /** AT-URI of the current user's own like record, if any -- null when unliked or unauthenticated. */
-  viewerLikeUri: string | null;
+  viewerLikeKey: string | null;
   /** AT-URI of the current user's own repost record, if any -- null when not reposted or unauthenticated. */
-  viewerRepostUri: string | null;
+  viewerRepostKey: string | null;
 }

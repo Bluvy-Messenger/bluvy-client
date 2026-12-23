@@ -4,7 +4,6 @@ import { ApiClientService } from '../../core/infrastructure/api-client.service';
 import { Capacitor } from '@capacitor/core';
 import { IonContent, IonIcon } from '@ionic/angular/standalone';
 import { AuthService } from '../../core/auth/auth.service';
-import { OAuthService } from '../../core/auth/oauth.service';
 import { SeoService } from '../../core/services/seo.service';
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 
@@ -22,7 +21,6 @@ import { environment } from '../../../environments/environment';
 export class LandingPage implements OnInit {
   private router   = inject(Router);
   private auth     = inject(AuthService);
-  private oauthSvc = inject(OAuthService);
   private seo      = inject(SeoService);
   protected i18n   = inject(TranslateService);
   private apiClient = inject(ApiClientService);
@@ -57,11 +55,6 @@ export class LandingPage implements OnInit {
 
     if (this.auth.isAuthenticated()) {
       await this.router.navigate([ROUTES.conversations]);
-      return;
-    }
-    // Dev loopback: APP_INITIALIZER stored an OAuth session from the hash callback.
-    if (this.oauthSvc.session) {
-      await this.router.navigate([ROUTES.login]);
       return;
     }
     if (Capacitor.isNativePlatform() && !cached) {

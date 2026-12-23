@@ -12,7 +12,7 @@ export const routes: Routes = [
     loadComponent: () => import('./pages/login/login.page').then(m => m.LoginPage),
   },
   {
-    path: 'oauth/callback',
+    path: 'oauth/app/callback',
     loadComponent: () => import('./pages/oauth-callback/oauth-callback.page').then(m => m.OauthCallbackPage),
   },
   {

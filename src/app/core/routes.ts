@@ -1,7 +1,7 @@
 export const ROUTES = {
   welcome:            '/welcome',
   login:               '/login',
-  oauthCallback:        '/oauth/callback',
+  signInCallback:       '/oauth/app/callback',
   privacy:              '/privacy',
   terms:                '/terms',
   mentions:             '/mentions',

@@ -23,7 +23,7 @@ export class LoginPage implements OnInit {
   private i18n     = inject(TranslateService);
   private apiClient = inject(ApiClientService);
 
-  handle   = '';
+  private handle = '';
   loading  = false;
   checking = true;
   error    = '';
@@ -51,19 +51,6 @@ export class LoginPage implements OnInit {
       return;
     }
 
-    // APP_INITIALIZER may have stored a pending OAuth session (callback or restore).
-    // Consume it before falling back to the backend session restore.
-    const oauthSession = this.oauthSvc.session ?? (isAddingAccount ? null : await this.oauthSvc.tryRestore());
-    if (oauthSession) {
-      try {
-        await this.auth.loginWithOAuthSession(oauthSession);
-        sessionStorage.removeItem('add_account_mode');
-        return;
-      } catch {
-        // Session invalid; fall through to backend session restore.
-      }
-    }
-
     if (isAddingAccount) {
       this.checking = false;
       return;
@@ -80,33 +67,15 @@ export class LoginPage implements OnInit {
   }
 
   async onLogin(): Promise<void> {
-    const handle = this.handle.trim();
-
-    if (!handle) {
-      this.error = this.i18n.instant('login.error.required');
-      return;
-    }
-
     this.loading = true;
     this.error   = '';
 
     try {
-      console.log('[LoginPage] calling signIn');
-      await this.oauthSvc.signIn(handle);
-      console.log('[LoginPage] signIn completed, session:', !!this.oauthSvc.session);
-      const session = this.oauthSvc.session;
-      if (session) {
-        console.log('[LoginPage] calling loginWithOAuthSession');
-        await this.auth.loginWithOAuthSession(session);
-        sessionStorage.removeItem('add_account_mode');
-        console.log('[LoginPage] loginWithOAuthSession completed');
-      } else {
-        console.log('[LoginPage] session is null');
-        this.loading = false;
-      }
+      await this.oauthSvc.signIn(this.handle);
     } catch (err: unknown) {
       console.error('[LoginPage] error during login:', err);
-      this.error = this.extractError(err);
+      this.error = this.i18n.instant('login.error.failed');
+    } finally {
       this.loading = false;
     }
   }
@@ -117,10 +86,5 @@ export class LoginPage implements OnInit {
 
   openLegal(path: string): void {
     void this.router.navigate([path]);
-  }
-
-  private extractError(err: unknown): string {
-    if (err instanceof Error) return err.message;
-    return this.i18n.instant('login.error.failed');
   }
 }

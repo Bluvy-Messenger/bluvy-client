@@ -3,11 +3,6 @@ import { KeyPackageService } from './key-package.service';
 import { KeyPackageRepository } from './key-package.repository';
 import { MlsStateStorageService } from '../mls-state-storage.service';
 import { MlsCryptoContextService } from '../mls-crypto-context.service';
-import { AtprotoRepoService } from '../../auth/atproto-repo.service';
-import { OAuthService } from '../../auth/oauth.service';
-import { DidSignerService } from '../../auth/did-signer.service';
-import { BadgeVisibilityCacheRepository } from '../../badge/badge-visibility-cache.repository';
-import { DeclarationVerificationCacheRepository } from '../../badge/declaration-verification-cache.repository';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -18,7 +13,6 @@ describe('KeyPackageService.refillPool ordering (F8)', () => {
   let service: KeyPackageService;
   let mockRepo:    any;
   let mockStorage: any;
-  let mockSigner:  any;
   const calls: string[] = [];
 
   const record = (b64: string): any => ({
@@ -32,10 +26,8 @@ describe('KeyPackageService.refillPool ordering (F8)', () => {
     mockRepo.listMine.and.returnValue(Promise.resolve({ data: [], cursor: null }));
     mockRepo.deleteById.and.returnValue(Promise.resolve({ deleted: true }));
     mockStorage = jasmine.createSpyObj('MlsStateStorageService', ['update', 'load']);
-    mockSigner  = jasmine.createSpyObj('DidSignerService', ['signPayload']);
 
     mockStorage.load.and.returnValue(Promise.resolve(null));
-    mockSigner.signPayload.and.returnValue(Promise.resolve(undefined));
     mockStorage.update.and.callFake(async (_scope: string, updater: (s: any) => Promise<any>) => {
       calls.push('append/update');
       await updater({ keyPackages: [], userDid: 'did:plc:alice' });
@@ -56,11 +48,6 @@ describe('KeyPackageService.refillPool ordering (F8)', () => {
           base64ToBytes: () => new Uint8Array(),
           sha256hex: () => Promise.resolve('deadbeef'),
         } },
-        { provide: AtprotoRepoService, useValue: {} },
-        { provide: OAuthService, useValue: {} },
-        { provide: DidSignerService, useValue: mockSigner },
-        { provide: BadgeVisibilityCacheRepository, useValue: {} },
-        { provide: DeclarationVerificationCacheRepository, useValue: {} },
       ],
     });
     service = TestBed.inject(KeyPackageService);

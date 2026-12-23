@@ -29,7 +29,7 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="https" android:host="messenger.bluvy.app" android:pathPrefix="/oauth/callback" />
+                <data android:scheme="https" android:host="messenger.bluvy.app" android:path="/oauth/app/callback" />
                 <data android:scheme="https" android:host="messenger.bluvy.app" android:pathPrefix="/message" />
             </intent-filter>
 

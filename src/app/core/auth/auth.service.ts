@@ -2,7 +2,6 @@ import { Injectable, inject, signal, Injector } from '@angular/core';
 import { Router } from '@angular/router';
 import { Preferences } from '@capacitor/preferences';
 import { environment } from '../../../environments/environment';
-import { OAuthSession } from '@atproto/oauth-client-browser';
 import { OAuthService } from './oauth.service';
 import { DeviceIdentityService } from '../device/device-identity.service';
 import type { DeviceInfo } from '../device/device.types';
@@ -81,7 +80,10 @@ export class AuthService {
   private _socketErrorBound  = false;
   private _syncListenersBound = false;
   private _refreshing         = false;
-  private refreshTimer: ReturnType<typeof setTimeout> | null = null;
+
+  constructor() {
+    this.apiClient.sessionEnded$.subscribe(({ did, deviceRevoked }) => void this.onSessionEnded(did, deviceRevoked));
+  }
 
   // In-flight restoreSession(), shared across concurrent callers, keyed by
   // the active DID at call time (forensic audit finding F9). Without this,
@@ -96,44 +98,6 @@ export class AuthService {
   // PREVIOUS account instead of starting a fresh one for the new DID.
   private restoreSessionPromises = new Map<string, Promise<boolean>>();
   private refreshSecondaryPromises = new Map<string, Promise<string | null>>();
-
-  // Decodes the (unverified — verification is the server's job, this is only
-  // used to schedule a client-side timer) `exp` claim of a JWT access token.
-  private decodeJwtExp(token: string): number | null {
-    try {
-      const payloadB64 = token.split('.')[1];
-      if (!payloadB64) return null;
-      const normalized = payloadB64.replace(/-/g, '+').replace(/_/g, '/');
-      const padded = normalized + '='.repeat((4 - (normalized.length % 4)) % 4);
-      const payload = JSON.parse(atob(padded)) as { exp?: number };
-      return typeof payload.exp === 'number' ? payload.exp : null;
-    } catch {
-      return null;
-    }
-  }
-
-  // Refreshes the access token shortly before it actually expires, so the
-  // reactive 401-then-retry path in ApiClientService rarely fires in
-  // practice. Purely additive: that reactive path stays as the safety net
-  // for whenever this timer doesn't run (app was backgrounded/killed, clock
-  // skew, etc.) — it is not replaced.
-  private scheduleProactiveRefresh(accessToken: string): void {
-    this.cancelProactiveRefresh();
-    const exp = this.decodeJwtExp(accessToken);
-    if (!exp) return;
-
-    const marginMs = 60_000; // refresh 1 minute before actual expiry
-    const delay = Math.max(1_000, exp * 1000 - Date.now() - marginMs);
-
-    this.refreshTimer = setTimeout(() => { void this.refreshTokens(); }, delay);
-  }
-
-  private cancelProactiveRefresh(): void {
-    if (this.refreshTimer) {
-      clearTimeout(this.refreshTimer);
-      this.refreshTimer = null;
-    }
-  }
 
   // Retries a critical MLS bootstrap step with backoff before giving up.
   // Used so login/session-restore only proceed once the MLS connection is
@@ -160,13 +124,7 @@ export class AuthService {
         if (this._refreshing) return;
         this._refreshing = true;
         try {
-          const refreshed = await this.refreshTokens();
-          if (!refreshed && !this.isAuthenticated()) {
-            this.socketSvc.disconnect();
-            if (!this.router.url.startsWith(ROUTES.login)) {
-              await this.router.navigate([ROUTES.login]);
-            }
-          }
+          await this.refreshTokens(); // signs out by itself when refused
         } finally {
           this._refreshing = false;
         }
@@ -227,14 +185,8 @@ export class AuthService {
   async switchAccount(did: string): Promise<boolean> {
     console.log('[AuthService] switchAccount starting for DID:', did);
     
-    // 1. Disconnect current socket
-    this.socketSvc.disconnect();
-    
-    // 2. Clear in-memory active states + close any visible notification toast
-    this.syncSvc.reset();
-    this.contactsSvc.reset();
-    this.clearAllSingletonCaches();
-    this.notifSvc.onAccountSwitch();
+    // 1-2. Disconnect current socket, clear in-memory active states + close any visible notification toast
+    this.leaveCurrentAccount();
     this.badgeSvc.clearBadge(did); // Clear the unread badge for the account we're switching TO
     await this.pushSvc.onAccountSwitch();
     
@@ -271,120 +223,78 @@ export class AuthService {
     this.currentDevice.set(null);
     this.isAuthenticated.set(false);
     this.socketSvc.disconnect();
-    this.oauthSvc.clearSession();
     await this.router.navigate([ROUTES.login]);
   }
 
   // ── Session Lifecycle ──────────────────────────────────────────────────────
 
-  async loginWithOAuthSession(session: OAuthSession): Promise<void> {
-    console.log('[AuthService] loginWithOAuthSession start');
-    const did = session.did;
-    console.log('[AuthService] did:', did);
-    console.log('[AuthService] fetching service auth token...');
-    const serviceAuthToken = await this.oauthSvc.getServiceAuthToken(session, environment.oauthServiceDid);
-    console.log('[AuthService] service auth token fetched successfully');
-    console.log('[AuthService] loading device info...');
-    const device = await this.deviceSvc.getOrCreate(did);
-    console.log('[AuthService] device:', device);
-
-    console.log('[AuthService] calling authRepo.login...');
-    const response = await this.authRepo.login(
-      serviceAuthToken,
-      did,
-      device.id,
-      device.name,
-      device.platform,
-    );
-
-    // Save tokens scoped by DID and set active DID
-    await this.tokenRepo.setActiveDid(response.user.did);
-    await this.tokenRepo.setAccessToken(response.accessToken, response.user.did);
-    await this.tokenRepo.setRefreshToken(response.refreshToken, response.user.did);
-    this.scheduleProactiveRefresh(response.accessToken);
-
-    // Save/update account in the list
-    await this.addOrUpdateAccount({
-      did: response.user.did,
-      handle: response.user.handle,
-      displayName: response.user.displayName,
-      avatarUrl: response.user.avatarUrl,
-    });
-
-    const sessionDevice: DeviceInfo = {
-      id:       response.device.id,
-      name:     response.device.name,
-      platform: response.device.platform,
-    };
-
-    // The backend can return a different deviceId than requested (e.g. a
-    // revoked local id doesn't match its idempotent-reuse filter, so it
-    // mints a fresh one) -- persist it so the next login sends the real
-    // one instead of silently minting a new device row every time.
-    //
-    // Must never throw here: authRepo.login() has already succeeded and
-    // tokens are already saved above, so a failure in this best-effort
-    // reconciliation step must not abort the whole login.
-    if (response.device.id !== device.id) {
-      try {
-        await this.deviceSvc.persist(did, response.device.id);
-      } catch (err) {
-        console.warn('[AuthService] loginWithOAuthSession: device identity persist failed, continuing', err);
-      }
+  /** Back from the site with its code. */
+  async completeSignIn(code: string): Promise<void> {
+    const tokens = await this.oauthSvc.exchange(code);
+    const { user } = await this.authRepo.getSession(tokens.accessToken);
+    const local  = await this.deviceSvc.getOrCreate(user.did);
+    // A new id when the one asked for was revoked.
+    const device = await this.authRepo.registerDevice(tokens.accessToken, local);
+    if (device.id !== local.id) {
+      await this.clearSessionForDid(user.did);
+      await this.deviceSvc.persist(user.did, device.id);
     }
 
-    this.currentUser.set(response.user);
-    this.currentDevice.set(sessionDevice);
-    this.isAuthenticated.set(true);
-    sessionStorage.removeItem('add_account_mode');
+    // Signed in again to an account that is already here: its older session is of no use.
+    const previous = await this.tokenRepo.getRefreshToken(user.did);
+    if (previous) {
+      await this.authRepo.refresh(previous)
+        .then(old => this.authRepo.logout(false, old.accessToken))
+        .catch(() => {});
+    }
 
-    // Re-trigger push token registration so this newly added/logged-in account
-    // gets its own push-token row immediately, instead of waiting for the next
-    // cold start or a manual switch away and back.
+    // Another account may still be opening, when Android restarted the app for this link.
+    await Promise.allSettled(this.restoreSessionPromises.values());
+    this.leaveCurrentAccount();
+    this.isAuthenticated.set(false);
+
+    await this.tokenRepo.setActiveDid(user.did);
+    await this.tokenRepo.setAccessToken(tokens.accessToken, user.did);
+    await this.tokenRepo.setRefreshToken(tokens.refreshToken, user.did);
+    sessionStorage.removeItem('add_account_mode');
+    this.apiClient.pdsAccessLost.set(false);
+
+    if (!await this.restoreSession()) throw new Error('The session could not be opened');
+
+    // This account needs its own push-token row.
     void this.pushSvc.onAccountSwitch();
 
-    try {
-      await this.retryMlsBootstrap('login: initializeForSession', () =>
-        this.coordinator.initializeForSession(response.user, sessionDevice));
-      await this.retryMlsBootstrap('login: ensureKeyPackagePool', () =>
-        this.kpSvc.ensureKeyPackagePool(response.user.did, sessionDevice.id));
-    } catch (err) {
-      this.currentUser.set(null);
-      this.currentDevice.set(null);
-      this.isAuthenticated.set(false);
-      throw err;
-    }
-
-    this.startSocket();
-    this.bindSyncListeners();
-
-    // Phase 6 (proactive recovery sweep, see MLS_FINAL_IMPLEMENTATION_PLAN.md):
-    // catch up any conversation that fell behind before the applyCommit/catch-up
-    // fixes shipped, instead of waiting for the user to reopen it organically.
-    // Fire-and-forget -- must not delay login/navigation.
-    void this.provisionSvc.proactiveCatchUpSweep(response.user, sessionDevice)
-      .catch(err => { if (!environment.production) console.error('[AuthService] login: proactiveCatchUpSweep failed', err); });
-
-    // Embed preference load order: local cache first (instant), then a
-    // background PDS refresh. Fire-and-forget -- must not delay navigation.
-    await this.embedPrefsSvc.bootstrap();
-    void this.embedPrefsSvc.refreshFromPds()
-      .catch(err => { if (!environment.production) console.error('[AuthService] login: embed preferences refresh failed', err); });
-    void this.provisionSvc.checkAndProvisionOnConnect(response.user, sessionDevice)
-      .catch(err => { if (!environment.production) console.error('[AuthService] login: checkAndProvisionOnConnect failed', err); });
-
-    await this.syncSvc.initialize(response.user.did, response.device.id, response.user, sessionDevice)
-      .catch(err => { if (!environment.production) console.error('[AuthService] login: sync initialize failed', err); });
-
-    // If MBK loaded from SecureLocalStorage → navigate to notifications setup or conversations.
-    // Otherwise, setupRequired$ or pinRequired$ subscription handles navigation.
+    // Otherwise the setupRequired$ or pinRequired$ subscription has navigated.
     if (this.syncSvc.isMbkAvailable()) {
-      if (await this.pushSvc.shouldPromptForPermission()) {
-        await this.router.navigate([ROUTES.notificationsSetup]);
-      } else {
-        await this.router.navigate([ROUTES.conversations]);
-      }
+      await this.router.navigate([await this.pushSvc.shouldPromptForPermission() ? ROUTES.notificationsSetup : ROUTES.conversations]);
     }
+  }
+
+  private leaveCurrentAccount(): void {
+    this.socketSvc.disconnect();
+    this.syncSvc.reset();
+    this.contactsSvc.reset();
+    this.clearAllSingletonCaches();
+    this.notifSvc.onAccountSwitch();
+  }
+
+  private async onSessionEnded(did: string | null, deviceRevoked: boolean): Promise<void> {
+    this.leaveCurrentAccount();
+    if (did) {
+      if (deviceRevoked) await this.eraseAccount(did);
+      await this.tokenRepo.clearTokens(did);
+    }
+    // Signing out may have gone on to another account.
+    if (did !== await this.tokenRepo.getActiveDid()) return;
+    this.currentUser.set(null);
+    this.currentDevice.set(null);
+    this.isAuthenticated.set(false);
+    await this.router.navigate([ROUTES.login]);
+  }
+
+  private async eraseAccount(did: string): Promise<void> {
+    await this.clearSessionForDid(did);
+    await this.removeAccount(did);
   }
 
   private clearAllSingletonCaches(): void {
@@ -401,43 +311,15 @@ export class AuthService {
   }
 
   async logout(): Promise<void> {
-    this.cancelProactiveRefresh();
     this.syncSvc.reset();
     this.contactsSvc.reset();
     this.clearAllSingletonCaches();
 
     const did = this.currentUser()?.did ?? null;
-
-    try {
-      const token = await this.tokenRepo.getAccessToken();
-      if (token) {
-        await this.authRepo.logout();
-      }
-    } catch {
-      // Clear local state regardless of server response.
-    }
-
-    if (did) {
-      // .catch() alone doesn't protect against this hanging: oauthSvc.logout()
-      // calls the external OAuth provider's revoke endpoint (e.g.
-      // eurosky.social) with no timeout of its own. A promise that never
-      // settles (network stall, unresponsive provider) is not a rejection --
-      // .catch() does nothing for it, and it silently blocked every step
-      // after it here, including the navigate-to-login at the end (production
-      // incident: logout completed server-side (204) but the app never left
-      // the current page). Bound it explicitly so a slow/unreachable external
-      // provider can never stall local logout.
-      await Promise.race([
-        this.oauthSvc.logout(did).catch(() => {}),
-        new Promise<void>(resolve => setTimeout(resolve, 5000)),
-      ]);
-      await this.removeAccount(did);
-      await this.tokenRepo.clearTokens(did);
-      await this.clearSessionForDid(did);
-    } else {
-      this.oauthSvc.clearSession();
-      await this.tokenRepo.clearTokens();
-    }
+    if (did) await this.eraseAccount(did);
+    // Clear local state regardless of server response.
+    await this.authRepo.logout(did !== null).catch(() => {});
+    await this.tokenRepo.clearTokens(did ?? undefined);
 
     this.socketSvc.disconnect();
 
@@ -524,7 +406,6 @@ export class AuthService {
     this.currentUser.set(session.user);
     this.currentDevice.set(sessionDevice);
     this.isAuthenticated.set(true);
-    this.scheduleProactiveRefresh(token);
 
     // Migrate legacy single account if needed
     if (!activeDid && hasLegacyTokens) {
@@ -547,11 +428,6 @@ export class AuthService {
       displayName: session.user.displayName,
       avatarUrl: session.user.avatarUrl,
     });
-
-    if (!this.oauthSvc.session) {
-      await this.oauthSvc.tryRestore(activeDid || undefined)
-        .catch(err => { if (!environment.production) console.error('[AuthService] restoreSession: tryRestore failed', err); });
-    }
 
     try {
       await this.retryMlsBootstrap('restoreSession: initializeForSession', () =>
@@ -587,24 +463,6 @@ export class AuthService {
       .catch(err => { if (!environment.production) console.error('[AuthService] restoreSession: sync initialize failed', err); });
 
     return true;
-  }
-
-  async clearSession(): Promise<void> {
-    this.cancelProactiveRefresh();
-    const userDid = this.currentUser()?.did ?? null;
-
-    await this.tokenRepo.clearTokens();
-    this.currentUser.set(null);
-    this.currentDevice.set(null);
-    this.isAuthenticated.set(false);
-
-    if (userDid) {
-      await this.clearSessionForDid(userDid);
-    } else {
-      await this.msgCache.clearAll().catch(() => {});
-      await this.mlsStateStorage.clearAll().catch(() => {});
-      await this.pendingDecrypt.clearAll().catch(() => {});
-    }
   }
 
   async clearSessionForDid(did: string): Promise<void> {
@@ -667,7 +525,11 @@ export class AuthService {
         await this.tokenRepo.setAccessToken(tokens.accessToken, did);
         await this.tokenRepo.setRefreshToken(tokens.refreshToken, did);
         return tokens.accessToken;
-      } catch {
+      } catch (err) {
+        if (ApiClientService.errorCode(err) === 'DEVICE_REVOKED') {
+          await this.eraseAccount(did);
+          await this.tokenRepo.clearTokens(did);
+        }
         return null;
       }
     })().finally(() => {
@@ -678,37 +540,7 @@ export class AuthService {
     return promise;
   }
 
-  // Delegates to ApiClientService.ensureRefresh() -- the single shared
-  // in-flight refresh promise for the WHOLE app, not just this class.
-  // refreshTokens() has two callers here (the proactive timer and the
-  // socket's connect_error UNAUTHORIZED handler below), but ApiClientService
-  // ALSO independently refreshes reactively whenever any REST call gets a
-  // 401. Refresh tokens are one-time-use/rotated on success, so any two of
-  // these three triggers racing on the same not-yet-rotated token isn't
-  // just wasted work: the loser is rejected "invalid or expired" by the
-  // backend (its token was already consumed by the winner) -- observed in
-  // production as a repeating refresh-then-401 loop. An earlier fix deduped
-  // only the two callers inside this class, which wasn't enough because it
-  // still raced independently against ApiClientService's own reactive path.
-  // Routing everything through one shared promise in one place is the only
-  // way to guarantee at most one /auth/refresh call in flight at a time.
-  async refreshTokens(): Promise<boolean> {
-    const refreshed = await this.apiClient.ensureRefresh();
-
-    if (refreshed) {
-      const token = await this.tokenRepo.getAccessToken();
-      if (token) this.scheduleProactiveRefresh(token);
-      return true;
-    }
-
-    // ApiClientService.ensureRefresh() already cleared tokens and navigated
-    // to /login on a genuine (non-transient) failure; run AuthService's own
-    // broader cleanup too (MLS state, message cache, MBK, ...), which
-    // ApiClientService has no knowledge of.
-    if (this.isAuthenticated()) {
-      await this.clearSession();
-    }
-    return false;
+  refreshTokens(): Promise<boolean> {
+    return this.apiClient.ensureRefresh();
   }
 }
-

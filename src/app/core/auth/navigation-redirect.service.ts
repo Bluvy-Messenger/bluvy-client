@@ -1,6 +1,7 @@
 import { Injectable, inject, NgZone } from '@angular/core';
 import { Router } from '@angular/router';
 import { App } from '@capacitor/app';
+import { Browser } from '@capacitor/browser';
 import { MlsRepository } from '../mls/mls.repository';
 import { MlsCoordinatorBase } from '../mls/coordinator/mls-coordinator.base';
 import { AuthService } from './auth.service';
@@ -109,6 +110,12 @@ export class NavigationRedirectService {
     void App.addListener('appUrlOpen', ({ url }) => {
       try {
         const parsedUrl = new URL(url);
+        if (parsedUrl.pathname === ROUTES.signInCallback) {
+          void Browser.close().catch(() => {});
+          void this.ngZone.run(() => this.router.navigate([ROUTES.signInCallback], { queryParams: { code: parsedUrl.searchParams.get('code') } }));
+          return;
+        }
+
         // An invite link will contain the target DID in the hash (e.g., #did:plc:...)
         const hash = parsedUrl.hash;
         if (!hash) return;
