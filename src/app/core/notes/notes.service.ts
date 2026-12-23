@@ -91,11 +91,11 @@ export class NotesService {
 
     const stored = await this.secureStorage.loadMbk(this.currentDid);
     if (!stored) {
-      throw new Error('Master Backup Key not unlocked locally. Saisissez votre code PIN.');
+      throw new Error('The passphrase is needed first');
     }
 
     this.keyGeneration = stored.keyGeneration;
-    this.pnk = await derivePersonalNotesKey(stored.bytes);
+    this.pnk = await derivePersonalNotesKey(stored.bytes.slice(0, 32)); // the account's own key follows
     stored.bytes.fill(0);
     return this.pnk;
   }

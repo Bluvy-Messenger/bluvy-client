@@ -70,6 +70,7 @@ export class WebKeyStore implements IKeyStore {
 
       request.onsuccess = () => {
         this.db = request.result;
+        this.db.onversionchange = () => { request.result.close(); this.db = null; }; // being erased
         resolve(request.result);
       };
       request.onerror = () =>

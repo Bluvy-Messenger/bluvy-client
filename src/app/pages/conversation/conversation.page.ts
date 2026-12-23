@@ -28,8 +28,10 @@ import { SocketService } from '../../core/infrastructure/socket.service';
 import { ConnectivityService } from '../../core/infrastructure/connectivity.service';
 import type { MessageNewPayload, WelcomeNewPayload } from '../../core/infrastructure/socket.types';
 import { MessageCacheService } from '../../core/conversation/message-cache.service';
-import { OutboxRepository, OutboxEntry } from '../../core/conversation/outbox.repository';
-import type { CachedMessage, DisplayMessage, MessageReplyTo } from '../../core/conversation/conversation.types';
+import { MessageExchangeService, type OutgoingMessage } from '../../core/conversation/message-exchange.service';
+import { OutboxRepository } from '../../core/conversation/outbox.repository';
+import { AccountIdentityService } from '../../core/identity/account-identity.service';
+import type { CachedMessage, DisplayMessage, MessageItem, MessageReplyTo } from '../../core/conversation/conversation.types';
 import type { PlaceData } from '../../core/place/place.types';
 import { MessagePayloadHelper } from '../../core/conversation/message-payload.helper';
 import { SyncService } from '../../core/sync/sync.service';
@@ -42,6 +44,10 @@ import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 
 import { PeerMessageRecoveryService } from '../../core/mls/recovery/peer-message-recovery.service';
 import { ROUTES } from '../../core/routes';
+
+function newMessage(plaintext: string): OutgoingMessage {
+  return { id: crypto.randomUUID(), plaintext, createdAt: Date.now() };
+}
 
 @Component({
   selector:    'app-conversation',
@@ -77,6 +83,8 @@ export class ConversationPage implements OnDestroy {
   private cdr             = inject(ChangeDetectorRef);
   private messageCacheSvc = inject(MessageCacheService);
   private outboxRepo      = inject(OutboxRepository);
+  private exchange        = inject(MessageExchangeService);
+  private identitySvc     = inject(AccountIdentityService);
   private syncSvc         = inject(SyncService);
   private typingSvc       = inject(TypingService);
   private receiptsSvc     = inject(ReceiptsService);
@@ -97,11 +105,6 @@ export class ConversationPage implements OnDestroy {
   // which covers send/restore failures). Drives a specific message + a Retry
   // button instead of one generic "Could not load conversation."
   loadError:       'offline' | 'auth' | 'not-found' | 'generic' | null = null;
-  // Recovered from the outbox on open -- see ionViewWillEnter -- when this
-  // device was killed after a send reached the network but before it was
-  // confirmed locally. Restored into the composer, never auto-resent.
-  draftText        = '';
-  private loadedDrafts: OutboxEntry[] = [];
   mlsGroupReady    = true;
   reestablishing   = false;
   typingUsers$!:   Observable<string[]>;
@@ -156,6 +159,9 @@ export class ConversationPage implements OnDestroy {
     // showing — before the MLS catch-up calls below, so a FAILED detected during
     // THIS visit isn't immediately clobbered back to true by loadHistory().
     this.mlsGroupReady = true;
+    this.displayMessages = [];
+    // Nothing may be written to the one shown before.
+    if (this.conversation?.id !== currentConvId) this.conversation = null;
 
     // Forensic audit finding F15: unsubscribe the previous instance first --
     // two ionViewWillEnter calls without an intervening ionViewWillLeave
@@ -217,14 +223,16 @@ export class ConversationPage implements OnDestroy {
         try {
           await this.outboxRepo.initialize(user.did, device.id);
           if (this.conversationId !== currentConvId) return;
-          const drafts = await this.outboxRepo.getByConversation(currentConvId);
+          // What could not be sent, here or before this conversation was started again.
+          // The user sends it again: it keeps its id, so it cannot be posted twice.
+          const unsent = [
+            ...(conversation.predecessorConversationId ? await this.outboxRepo.getByConversation(conversation.predecessorConversationId) : []),
+            ...await this.outboxRepo.getByConversation(currentConvId),
+          ];
           if (this.conversationId !== currentConvId) return;
-          if (drafts.length > 0) {
-            this.draftText = drafts.map(d => d.plaintext).join('\n');
-            this.loadedDrafts = drafts;
-          }
+          for (const { localId: id, plaintext, createdAt } of unsent) this.showOutgoing({ id, plaintext, createdAt }, { failed: true });
         } catch (err) {
-          if (!environment.production) console.warn('[Conversation] outbox draft restore failed:', err);
+          if (!environment.production) console.warn('[Conversation] unsent messages not loaded:', err);
         }
 
         // This device may have missed the recreation entirely: it wasn't
@@ -267,14 +275,8 @@ export class ConversationPage implements OnDestroy {
           if (this.conversationId !== currentConvId) return;
 
           if ((hadWelcome || missingGroupState) && this.syncSvc.isMbkAvailable()) {
-            const restoreResult = await this.syncSvc.restore();
+            await this.syncSvc.restore();
             if (this.conversationId !== currentConvId) return;
-            // AUDIT_01 W2 fast-follow: inject any recovered GroupState snapshot
-            // instead of silently discarding it (fill-only-if-empty, never
-            // overwrites an existing local state -- see MlsService.injectRestoredGroupStates).
-            if (Object.keys(restoreResult.restoredGroupStates).length > 0) {
-              await this.coordinator.injectRestoredGroupStates(restoreResult.restoredGroupStates, user, device);
-            }
           }
         } catch (err) {
           if (!environment.production) console.warn('[MLS] fetchAndProcessPendingWelcome failed:', err);
@@ -298,6 +300,7 @@ export class ConversationPage implements OnDestroy {
       // reappearing every time the active device changed (multi-device bug).
       this.mlsGroupReady = !this.coordinator.isConversationFailed(currentConvId);
       this.markReadIfVisible();
+      void this.checkKeys(conversation);
     } catch (err) {
       if (!this.connectivitySvc.online())            this.loadError = 'offline';
       else if (!this.authSvc.isAuthenticated())      this.loadError = 'auth';
@@ -323,21 +326,6 @@ export class ConversationPage implements OnDestroy {
     // keep auto-loading if the user comes back to this conversation later.
     this.embedSessionSvc.clear();
 
-    if (this.loadedDrafts && this.loadedDrafts.length > 0) {
-      const user   = this.authSvc.currentUser();
-      const device = this.authSvc.currentDevice();
-      if (user && device) {
-        try {
-          await this.outboxRepo.initialize(user.did, device.id);
-          for (const d of this.loadedDrafts) {
-            await this.outboxRepo.remove(d.localId).catch(() => {});
-          }
-        } catch (err) {
-          if (!environment.production) console.warn('[Conversation] Failed to clear drafts on leave:', err);
-        }
-      }
-      this.loadedDrafts = [];
-    }
   }
 
   // Defensive: only reached if the page is truly destroyed (e.g. Ionic evicts
@@ -372,330 +360,113 @@ export class ConversationPage implements OnDestroy {
 
   async sendMessage(text: string): Promise<void> {
     if (!text || this.sending) return;
-
-    const user   = this.authSvc.currentUser();
-    const device = this.authSvc.currentDevice();
-    if (!user || !device) {
-      this.error = 'Not authenticated.';
-      return;
-    }
-
-    if (this.loadedDrafts && this.loadedDrafts.length > 0) {
-      for (const d of this.loadedDrafts) {
-        await this.outboxRepo.remove(d.localId).catch(() => {});
-      }
-      this.loadedDrafts = [];
-    }
-
-    const participantDid = this.conversation?.participant.did;
-    if (!participantDid) {
-      this.error = 'Conversation not loaded.';
-      return;
-    }
-
-    this.sending = true;
-
-    const pendingId = `pending-${Date.now()}-${Math.random()}`;
-    const now       = Date.now();
-    this.displayMessages.push({
-      id:          pendingId,
-      displayText: text,
-      isMine:      true,
-      createdAt:   now,
-      pending:     true,
-    });
-    this.scrollToBottom();
-
-    // Durable local record of this send attempt, written BEFORE the network
-    // call -- the final MessageCacheService record can't be written yet
-    // (its primary key is the server-assigned message id, which doesn't
-    // exist until the socket ack below). Survives the app being killed
-    // between the network send and the local cache write; removed once that
-    // write succeeds. Best-effort: a failure here must not block sending.
-    const outboxLocalId = crypto.randomUUID();
-    try {
-      await this.outboxRepo.initialize(user.did, device.id);
-      await this.outboxRepo.add({ localId: outboxLocalId, conversationId: this.conversationId, plaintext: text, createdAt: now });
-    } catch (err) {
-      if (!environment.production) console.warn('[Conversation] sendMessage: outbox durable write failed:', err);
-    }
-
-    const activeReplyTo = this.replyingTo;
-    try {
-      if (!this.ensureGroupAbort || this.ensureGroupAbort.signal.aborted) {
-        this.ensureGroupAbort = new AbortController();
-      }
-      const memberDids = this.conversation?.members?.map(m => m.did);
-      await this.coordinator.ensureGroupReady(
-        this.conversationId,
-        participantDid,
-        user,
-        device,
-        this.ensureGroupAbort.signal,
-        undefined,
-        memberDids,
-      );
-      const payloadText = MessagePayloadHelper.encodeChatMessage(text, activeReplyTo ?? undefined);
-      const ciphertext   = await this.coordinator.encryptMessage(this.conversationId, payloadText, user, device);
-      const serverMsg    = await this.socketSvc.sendMessage(this.conversationId, ciphertext);
-      // Mark as known immediately so the socket handler skips it if it fires before cache write.
-      this.knownIds.add(serverMsg.id);
-
-      const cached: CachedMessage = {
-        id:                serverMsg.id,
-        conversationId:    this.conversationId,
-        senderDeviceId:    device.id,
-        senderDid:         user.did,
-        plaintext:         payloadText,
-        isMine:            true,
-        undecryptable:     false,
-        cacheVersion:      1,
-        encryptionVersion: 1,
-        deletedAt:         null,
-        createdAt:         serverMsg.createdAt,
-        cachedAt:          Date.now(),
-        replyTo:           activeReplyTo,
-      };
-      await this.messageCacheSvc.store(cached);
-      await this.outboxRepo.remove(outboxLocalId).catch(() => {});
-      this.syncSvc.enqueue({
-        messageId:      serverMsg.id,
-        conversationId: this.conversationId,
-        plaintext:      payloadText,
-        createdAt:      serverMsg.createdAt,
-        senderDid:      user.did,
-      });
-
-      this.replyingTo = null;
-      const idx = this.displayMessages.findIndex(m => m.id === pendingId);
-      if (idx !== -1) {
-        this.displayMessages[idx] = this.toDisplayMessage(cached);
-      }
-      this.scrollToBottom();
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') return;
-      if (!environment.production) console.error('[ConversationPage] sendMessage failed:', err);
-      const idx = this.displayMessages.findIndex(m => m.id === pendingId);
-      if (idx !== -1) {
-        this.displayMessages[idx] = {
-          ...this.displayMessages[idx],
-          pending: false,
-          failed: true,
-          rawText: text,
-          replyTo: activeReplyTo,
-          outboxLocalId,
-        };
-      }
-      this.error = err instanceof Error ? err.message : 'Send failed.';
-    } finally {
-      this.sending = false;
-    }
+    const replyTo = this.replyingTo;
+    this.replyingTo = null;
+    await this.deliver(newMessage(MessagePayloadHelper.encodeChatMessage(text, replyTo ?? undefined)));
   }
 
   async sendPlace(place: PlaceData): Promise<void> {
-    if (!place || this.sending) return;
-
-    const user   = this.authSvc.currentUser();
-    const device = this.authSvc.currentDevice();
-    if (!user || !device) { this.error = 'Not authenticated.'; return; }
-
-    const participantDid = this.conversation?.participant.did;
-    if (!participantDid) { this.error = 'Conversation not loaded.'; return; }
-
-    this.sending = true;
-    const pendingId = `pending-${Date.now()}-${Math.random()}`;
-    const now       = Date.now();
-    this.displayMessages.push({
-      id:          pendingId,
-      displayText: `📍 ${place.name}`,
-      isMine:      true,
-      createdAt:   now,
-      pending:     true,
-      place,
-    });
-    this.scrollToBottom();
-
-    const payloadText = MessagePayloadHelper.encodePlaceMessage(place);
-    const outboxLocalId = crypto.randomUUID();
-    try {
-      await this.outboxRepo.initialize(user.did, device.id);
-      await this.outboxRepo.add({ localId: outboxLocalId, conversationId: this.conversationId, plaintext: payloadText, createdAt: now });
-    } catch (err) {
-      if (!environment.production) console.warn('[Conversation] sendPlace: outbox durable write failed:', err);
-    }
-
-    try {
-      if (!this.ensureGroupAbort || this.ensureGroupAbort.signal.aborted) {
-        this.ensureGroupAbort = new AbortController();
-      }
-      const memberDids = this.conversation?.members?.map(m => m.did);
-      await this.coordinator.ensureGroupReady(
-        this.conversationId,
-        participantDid,
-        user,
-        device,
-        this.ensureGroupAbort.signal,
-        undefined,
-        memberDids,
-      );
-      const ciphertext   = await this.coordinator.encryptMessage(this.conversationId, payloadText, user, device);
-      const serverMsg    = await this.socketSvc.sendMessage(this.conversationId, ciphertext);
-      this.knownIds.add(serverMsg.id);
-
-      const cached: CachedMessage = {
-        id:                serverMsg.id,
-        conversationId:    this.conversationId,
-        senderDeviceId:    device.id,
-        senderDid:         user.did,
-        plaintext:         payloadText,
-        isMine:            true,
-        undecryptable:     false,
-        cacheVersion:      1,
-        encryptionVersion: 1,
-        deletedAt:         null,
-        createdAt:         serverMsg.createdAt,
-        cachedAt:          Date.now(),
-        replyTo:           null,
-      };
-      await this.messageCacheSvc.store(cached);
-      await this.outboxRepo.remove(outboxLocalId).catch(() => {});
-      this.syncSvc.enqueue({
-        messageId:      serverMsg.id,
-        conversationId: this.conversationId,
-        plaintext:      payloadText,
-        createdAt:      serverMsg.createdAt,
-        senderDid:      user.did,
-      });
-
-      const idx = this.displayMessages.findIndex(m => m.id === pendingId);
-      if (idx !== -1) {
-        this.displayMessages[idx] = this.toDisplayMessage(cached);
-      }
-      this.scrollToBottom();
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') return;
-      if (!environment.production) console.error('[ConversationPage] sendPlace failed:', err);
-      const idx = this.displayMessages.findIndex(m => m.id === pendingId);
-      if (idx !== -1) {
-        this.displayMessages[idx] = {
-          ...this.displayMessages[idx],
-          pending: false,
-          failed: true,
-          rawText: payloadText,
-          outboxLocalId,
-        };
-      }
-      this.error = err instanceof Error ? err.message : 'Send failed.';
-    } finally {
-      this.sending = false;
-    }
+    if (place) await this.deliver(newMessage(MessagePayloadHelper.encodePlaceMessage(place)));
   }
 
-  async retrySendMessage(failedMsg: DisplayMessage): Promise<void> {
-    if (!failedMsg || this.sending) return;
+  async retrySendMessage({ id, rawText, createdAt }: DisplayMessage): Promise<void> {
+    if (rawText) await this.deliver({ id, plaintext: rawText, createdAt });
+  }
 
-    const user   = this.authSvc.currentUser();
-    const device = this.authSvc.currentDevice();
-    if (!user || !device) { this.error = 'Not authenticated.'; return; }
+  private async deliver(message: OutgoingMessage): Promise<void> {
+    const { conversation } = this;
+    if (!conversation || this.sending) return;
 
-    const participantDid = this.conversation?.participant.did;
-    if (!participantDid) { this.error = 'Conversation not loaded.'; return; }
-
-    const text = failedMsg.rawText ?? failedMsg.displayText;
-    if (!text) return;
-
-    const activeReplyTo = failedMsg.replyTo;
-    const outboxLocalId = failedMsg.outboxLocalId ?? crypto.randomUUID();
-
-    const msgId = failedMsg.id;
-    const idx = this.displayMessages.findIndex(m => m.id === msgId);
-    if (idx !== -1) {
-      this.displayMessages[idx] = {
-        ...this.displayMessages[idx],
-        pending: true,
-        failed: false,
-      };
-    }
     this.sending = true;
-    this.error = '';
-    this.cdr.detectChanges();
-
+    this.error   = '';
+    this.knownIds.add(message.id); // this method shows it, not the realtime event
+    this.showOutgoing(message, { pending: true });
+    this.scrollToBottom();
     try {
       if (!this.ensureGroupAbort || this.ensureGroupAbort.signal.aborted) {
         this.ensureGroupAbort = new AbortController();
       }
-      const memberDids = this.conversation?.members?.map(m => m.did);
-      // 1. Re-establish encryption (catch-up / heal)
-      await this.coordinator.ensureGroupReady(
-        this.conversationId,
-        participantDid,
-        user,
-        device,
-        this.ensureGroupAbort.signal,
-        undefined,
-        memberDids,
-      );
-
-      // 2. Encrypt with fresh valid key
-      let payloadText: string;
-      if (failedMsg.place) {
-        payloadText = failedMsg.rawText ?? MessagePayloadHelper.encodePlaceMessage(failedMsg.place);
-      } else {
-        payloadText = MessagePayloadHelper.encodeChatMessage(text, activeReplyTo ?? undefined);
-      }
-
-      const ciphertext = await this.coordinator.encryptMessage(this.conversationId, payloadText, user, device);
-
-      // 3. Send message via socket
-      const serverMsg = await this.socketSvc.sendMessage(this.conversationId, ciphertext);
-      this.knownIds.add(serverMsg.id);
-
-      const cached: CachedMessage = {
-        id:                serverMsg.id,
-        conversationId:    this.conversationId,
-        senderDeviceId:    device.id,
-        senderDid:         user.did,
-        plaintext:         payloadText,
-        isMine:            true,
-        undecryptable:     false,
-        cacheVersion:      1,
-        encryptionVersion: 1,
-        deletedAt:         null,
-        createdAt:         serverMsg.createdAt,
-        cachedAt:          Date.now(),
-        replyTo:           activeReplyTo,
-      };
-      await this.messageCacheSvc.store(cached);
-      await this.outboxRepo.remove(outboxLocalId).catch(() => {});
-      this.syncSvc.enqueue({
-        messageId:      serverMsg.id,
-        conversationId: this.conversationId,
-        plaintext:      payloadText,
-        createdAt:      serverMsg.createdAt,
-        senderDid:      user.did,
-      });
-
-      const currentIdx = this.displayMessages.findIndex(m => m.id === msgId);
-      if (currentIdx !== -1) {
-        this.displayMessages[currentIdx] = this.toDisplayMessage(cached);
-      }
+      const sent = await this.exchange.send(conversation, message, this.ensureGroupAbort.signal);
+      if (this.conversationId !== conversation.id) return;
+      this.upsertDisplay(sent);
       this.scrollToBottom();
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
-      if (!environment.production) console.error('[ConversationPage] retrySendMessage failed:', err);
-      const currentIdx = this.displayMessages.findIndex(m => m.id === msgId);
-      if (currentIdx !== -1) {
-        this.displayMessages[currentIdx] = {
-          ...this.displayMessages[currentIdx],
-          pending: false,
-          failed: true,
-        };
-      }
-      this.error = err instanceof Error ? err.message : 'Retry failed.';
+      if (!environment.production) console.error('[ConversationPage] message not sent:', err);
+      if (this.conversationId !== conversation.id) return;
+      this.showOutgoing(message, { failed: true });
+      this.error = this.i18n.instant('conversation.send_failed');
     } finally {
       this.sending = false;
       this.cdr.detectChanges();
     }
+  }
+
+  private showOutgoing({ id, plaintext, createdAt }: OutgoingMessage, state: { pending?: boolean; failed?: boolean }): void {
+    if (MessagePayloadHelper.parseMessagePayload(plaintext).type === 'reaction') return;
+    const shown = this.toDisplayMessage(this.buildCached(id, this.conversationId, '', this.currentUserId, plaintext, true, false, createdAt));
+    this.putDisplayed({ ...shown, pending: false, ...state, rawText: plaintext });
+  }
+
+  private putDisplayed(message: DisplayMessage): void {
+    const idx = this.displayMessages.findIndex(m => m.id === message.id);
+    if (idx !== -1) this.displayMessages[idx] = message;
+    else this.displayMessages.push(message);
+  }
+
+  /** The cached messages, and those not sent yet. */
+  private showCached(messages: CachedMessage[]): void {
+    const cached = new Set(messages.map(({ id }) => id));
+    this.displayMessages = [
+      ...this.processMessagesAndFilterReactions(messages),
+      ...this.displayMessages.filter(({ id, pending, failed }) => (pending || failed) && !cached.has(id)),
+    ].sort((a, b) => a.createdAt - b.createdAt);
+    this.scrollToBottom();
+  }
+
+  /** A contact's key that changed is reported through warning. */
+  private async checkKeys({ members, participant }: ConversationListItem): Promise<void> {
+    const identity = this.identitySvc.require();
+    for (const { did } of members ?? [participant]) {
+      if (did !== identity.did) await identity.checkPublishedKey(did).catch(err => console.warn('[ConversationPage] key not checked:', err));
+    }
+  }
+
+  // Who this device was not told about, or whose key is not the one it knows.
+
+  /** Nothing is sent before the user decides. */
+  get warning(): { text: string; accept: (() => Promise<void>) | null } | null {
+    const { conversation } = this;
+    if (!conversation) return null;
+    const people = conversation.members ?? [conversation.participant];
+    const nameOf = (did: string) => {
+      const person = people.find(member => member.did === did);
+      return person?.displayName || person?.handle || did;
+    };
+    const strangers = this.identitySvc.unapproved()[conversation.id];
+    if (strangers) {
+      const names = strangers.map(nameOf).join(', ');
+      return conversation.type === 'group'
+        ? { text: this.i18n.instant('conversation.warning.newcomer', { names }), accept: () => this.identitySvc.approveMembers(conversation.id) }
+        : { text: this.i18n.instant('conversation.warning.unapproved', { names }), accept: null };
+    }
+    const changed = people.find(({ did }) => this.identitySvc.keyChanges()[did]);
+    return changed
+      ? { text: this.i18n.instant('conversation.warning.key_changed', { name: nameOf(changed.did) }), accept: () => this.identitySvc.acceptKey(changed.did) }
+      : null;
+  }
+
+  async acceptWarning(accept: () => Promise<void>): Promise<void> {
+    const { conversation } = this;
+    if (!conversation) return;
+    try {
+      await accept();
+      await this.exchange.ready(conversation);
+      await this.loadHistory();
+    } catch (err) {
+      console.warn('[ConversationPage] not secured after the user accepted:', err);
+    }
+    this.cdr.detectChanges();
   }
 
   // ── Private ───────────────────────────────────────────────────────────────
@@ -709,16 +480,26 @@ export class ConversationPage implements OnDestroy {
     // [1] Show cached messages immediately — no MLS calls.
     const cacheResult = await this.messageCacheSvc.getMessages(currentConvId, 50, true);
     if (this.conversationId !== currentConvId) return;
-    this.displayMessages = this.processMessagesAndFilterReactions(cacheResult.messages);
-    this.scrollToBottom();
+    this.showCached(cacheResult.messages);
 
-    // [2] Fetch server page for gap detection, sender info repair, and placeholder recovery.
+    // [2] Fetch the server's messages for gap detection, sender info repair, and placeholder recovery.
     const page = await firstValueFrom(this.convSvc.getMessages(currentConvId));
     if (this.conversationId !== currentConvId) return;
 
     // [3] Get all cached IDs (not just displayed 50) for accurate gap detection.
     const allCachedIds = await this.messageCacheSvc.getAllIds(currentConvId);
     if (this.conversationId !== currentConvId) return;
+
+    // Away for more than one page: go back to what this device knows.
+    const clearedAt = this.messageCacheSvc.getHistoryClearedAt(currentConvId);
+    const isKnown = (msg: MessageItem) => allCachedIds.has(msg.id) || (clearedAt !== null && msg.createdAt <= clearedAt);
+    let { cursor, hasMore } = page;
+    while (allCachedIds.size > 0 && hasMore && cursor && !page.data.some(isKnown)) {
+      const older = await firstValueFrom(this.convSvc.getMessages(currentConvId, cursor));
+      if (this.conversationId !== currentConvId) return;
+      page.data.unshift(...older.data);
+      ({ cursor, hasMore } = older);
+    }
 
     // [4] Repair sender info for cached messages that predate migration 0004.
     // senderDid is now returned by the server — update any cached record that lacks it.
@@ -737,8 +518,7 @@ export class ConversationPage implements OnDestroy {
     if (senderUpdated) {
       const refreshed = await this.messageCacheSvc.getMessages(currentConvId, 50, true);
       if (this.conversationId !== currentConvId) return;
-      this.displayMessages = this.processMessagesAndFilterReactions(refreshed.messages);
-      this.scrollToBottom();
+      this.showCached(refreshed.messages);
     }
 
     // [4.5] Attempt to recover orphaned own-device placeholders AND messages
@@ -769,39 +549,14 @@ export class ConversationPage implements OnDestroy {
           }
           continue;
         }
-        const result = await this.coordinator.decryptMessage(
-          currentConvId,
-          orphan.id,
-          orphan.senderDid ?? user.did,
-          orphan.senderDeviceId,
-          orphan.isMine,
-          orphan.createdAt,
-          serverMsg.ciphertext,
-          user,
-          device,
-        );
+        const read = await this.exchange.receive(serverMsg);
         if (this.conversationId !== currentConvId) return;
-        if (result.state === 'plaintext') {
-          await this.messageCacheSvc.store({ ...orphan, plaintext: result.plaintext, undecryptable: false });
-          if (this.conversationId !== currentConvId) return;
-          this.syncSvc.enqueue({
-            messageId:      orphan.id,
-            conversationId: currentConvId,
-            plaintext:      result.plaintext,
-            createdAt:      orphan.createdAt,
-            senderDid:      orphan.senderDid ?? user.did,
-          });
-          anyFixed = true;
-        } else if (result.state === 'undecryptable' && !orphan.isMine) {
-          this.peerRecoverySvc.requestResend(currentConvId, orphan.id);
-        }
-        // pending_decrypt: placeholder stays unchanged.
+        if (read?.plaintext) anyFixed = true;
       }
       if (anyFixed) {
         const refreshed = await this.messageCacheSvc.getMessages(currentConvId, 50, true);
         if (this.conversationId !== currentConvId) return;
-        this.displayMessages = refreshed.messages.map(m => this.toDisplayMessage(m));
-        this.scrollToBottom();
+        this.showCached(refreshed.messages);
       }
     }
 
@@ -815,19 +570,16 @@ export class ConversationPage implements OnDestroy {
     if (healedCount > 0) {
       const refreshed = await this.messageCacheSvc.getMessages(currentConvId, 50, true);
       if (this.conversationId !== currentConvId) return;
-      this.displayMessages = refreshed.messages.map(m => this.toDisplayMessage(m));
-      this.scrollToBottom();
+      this.showCached(refreshed.messages);
     }
 
     // [5] Missing = on server but not in cache and not already being handled by socket.
     // Messages at/before the last local-history-clear watermark are excluded: they were
     // already decrypted once before being cleared, so their MLS ratchet generation is
     // already consumed and re-decrypting them would fail with EpochMismatch.
-    const clearedAt = this.messageCacheSvc.getHistoryClearedAt(currentConvId);
     const missing = page.data.filter(m =>
-      !allCachedIds.has(m.id) &&
-      !this.knownIds.has(m.id) &&
-      (clearedAt === null || m.createdAt > clearedAt),
+      !isKnown(m) &&
+      !this.knownIds.has(m.id),
     );
 
     // [6] Mark all server IDs as known after computing missing so socket won't reprocess them.
@@ -840,75 +592,10 @@ export class ConversationPage implements OnDestroy {
     // [7] Process missing in ASC order (getMessages guarantees ASC — required for ratchet).
     const newMessages: CachedMessage[] = [];
     for (const msg of missing) {
-      const isMine = msg.senderDid === user.did;
-
-      if (isMine) {
-        // Attempt decryption before storing a placeholder — recovers content when the
-        // MLS ratchet hasn't advanced past this message (e.g. very recent gap-fill).
-        const result = await this.coordinator.decryptMessage(
-          currentConvId,
-          msg.id,
-          msg.senderDid,
-          msg.senderDeviceId,
-          true,
-          msg.createdAt,
-          msg.ciphertext,
-          user,
-          device,
-        );
-        if (this.conversationId !== currentConvId) return;
-        const plaintext = result.state === 'plaintext' ? result.plaintext : '';
-        const cached = this.buildCached(msg.id, msg.conversationId, msg.senderDeviceId, msg.senderDid, plaintext, true, false, msg.createdAt);
-        await this.messageCacheSvc.store(cached);
-        if (this.conversationId !== currentConvId) return;
-        newMessages.push(cached);
-        if (result.state === 'plaintext') {
-          this.syncSvc.enqueue({
-            messageId:      msg.id,
-            conversationId: msg.conversationId,
-            plaintext,
-            createdAt:      msg.createdAt,
-            senderDid:      msg.senderDid,
-          });
-        }
-      } else {
-        const result = await this.coordinator.decryptMessage(
-          currentConvId,
-          msg.id,
-          msg.senderDid,
-          msg.senderDeviceId,
-          false,
-          msg.createdAt,
-          msg.ciphertext,
-          user,
-          device,
-        );
-        if (this.conversationId !== currentConvId) return;
-
-        if (result.state === 'pending_decrypt') {
-          // Coordinator has queued this message for replay after GroupState becomes READY.
-          // Do not write to cache — writing would prevent replay from re-decrypting it.
-          continue;
-        }
-
-        const undecryptable = result.state === 'undecryptable';
-        const cached = this.buildCached(msg.id, msg.conversationId, msg.senderDeviceId, msg.senderDid, result.plaintext, false, undecryptable, msg.createdAt);
-        await this.messageCacheSvc.store(cached);
-        if (this.conversationId !== currentConvId) return;
-        newMessages.push(cached);
-        if (undecryptable) {
-          this.peerRecoverySvc.requestResend(currentConvId, msg.id);
-        }
-        if (result.state === 'plaintext') {
-          this.syncSvc.enqueue({
-            messageId:      msg.id,
-            conversationId: msg.conversationId,
-            plaintext:      result.plaintext,
-            createdAt:      msg.createdAt,
-            senderDid:      msg.senderDid,
-          });
-        }
-      }
+      const cached = await this.exchange.receive(msg);
+      if (this.conversationId !== currentConvId) return;
+      // Null: queued by the coordinator, shown through pendingDecryptReplayed$ once the group is ready.
+      if (cached) newMessages.push(cached);
     }
 
     // [8] Merge gap messages using upsert to prevent duplicates (e.g. socket race).
@@ -1122,65 +809,17 @@ export class ConversationPage implements OnDestroy {
         if (this.knownIds.has(msg.id)) return;
         this.knownIds.add(msg.id);
 
-        // If already cached (e.g. race condition with gap-fill), skip.
-        if (await this.messageCacheSvc.exists(msg.id)) return;
-
-        const user   = this.authSvc.currentUser();
         const device = this.authSvc.currentDevice();
-        if (!user || !device) return;
+        // Sent from here: deliver() shows it.
+        if (!device || msg.senderDeviceId === device.id) return;
 
-        const isMine = msg.senderDid === user.did;
-
-        if (isMine && msg.senderDeviceId === device.id) {
-          // Same device: sendMessage() owns both cache write and display via the pending entry.
-          // knownIds is already updated above — gap-fill won't reprocess this message.
-          return;
-        }
-
-        const result = await this.coordinator.decryptMessage(
-          this.conversationId,
-          msg.id,
-          msg.senderDid,
-          msg.senderDeviceId,
-          isMine,
-          msg.createdAt,
-          msg.ciphertext,
-          user,
-          device,
-        );
-
-        if (result.state === 'pending_decrypt') {
-          // Coordinator has queued this message for replay once GroupState is READY.
-          // It will appear in the display via pendingDecryptReplayed$.
-          return;
-        }
-
-        // For own messages from other devices, never mark as undecryptable — store placeholder.
-        const undecryptable = !isMine && result.state === 'undecryptable';
-        const plaintext     = result.state === 'plaintext' ? result.plaintext : '';
-
-        const cached = this.buildCached(
-          msg.id, msg.conversationId, msg.senderDeviceId, msg.senderDid,
-          plaintext, isMine, undecryptable, msg.createdAt,
-        );
-
-        if (undecryptable) {
-          this.peerRecoverySvc.requestResend(this.conversationId, msg.id);
-        }
-
-        if (result.state === 'plaintext') {
-          this.syncSvc.enqueue({
-            messageId:      msg.id,
-            conversationId: msg.conversationId,
-            plaintext,
-            createdAt:      msg.createdAt,
-            senderDid:      msg.senderDid,
-          });
-        }
-
-        if (!isMine) {
+        const cached = await this.exchange.receive(msg);
+        // Null: queued by the coordinator, shown through pendingDecryptReplayed$ once the group is ready.
+        if (!cached) return;
+        if (!cached.isMine) {
           this.socketSvc.sendMessageDelivered(msg.conversationId, msg.id, msg.senderDid);
         }
+        if (this.conversationId !== msg.conversationId) return;
         await this.handleIncomingDecryptedMessage(cached);
       }),
     );
@@ -1214,10 +853,7 @@ export class ConversationPage implements OnDestroy {
           // so by the time this device joins the group the backup is up to date.
           // This overwrites any undecryptable cache entries with backup plaintext.
           if (this.syncSvc.isMbkAvailable()) {
-            const restoreResult = await this.syncSvc.restore();
-            if (Object.keys(restoreResult.restoredGroupStates).length > 0) {
-              await this.coordinator.injectRestoredGroupStates(restoreResult.restoredGroupStates, user, device);
-            }
+            await this.syncSvc.restore();
           }
           // Pending messages were replayed by coordinator.processWelcome() and display
           // was updated via pendingDecryptReplayed$. Load history to fill any server gaps.
@@ -1232,13 +868,13 @@ export class ConversationPage implements OnDestroy {
     this.subs.add(
       this.socketSvc.conversationUpdated$.subscribe(updated => {
         if (updated.id === this.conversationId && this.conversation) {
-          this.conversation = { ...this.conversation, name: updated.name };
+          this.conversation = { ...this.conversation, name: updated.name, members: updated.members ?? this.conversation.members };
         }
       }),
     );
 
     this.subs.add(
-      this.socketSvc.reconnect$.subscribe(() => {
+      this.socketSvc.connect$.subscribe(() => {
         const user   = this.authSvc.currentUser();
         const device = this.authSvc.currentDevice();
         if (!user || !device) return;
@@ -1255,6 +891,8 @@ export class ConversationPage implements OnDestroy {
             await this.coordinator.fetchAndProcessPendingWelcome(convId, user, device);
             await this.coordinator.replayPendingDecrypts(convId, user, device);
             await this.coordinator.retryUndecryptableFromCache(convId, user, device);
+            if (this.conversationId === convId) await this.loadHistory();
+            this.cdr.detectChanges();
           } catch (err) {
             if (!environment.production) console.warn('[MLS] reconnect recovery failed:', err);
           }
@@ -1349,29 +987,11 @@ export class ConversationPage implements OnDestroy {
 
     const encoded = MessagePayloadHelper.encodeReactionMessage(msg.id, emoji, action);
     try {
-      const participantDid = this.conversation?.participant.did;
-      if (participantDid) {
-        await this.coordinator.ensureGroupReady(this.conversationId, participantDid, user, device);
-        const ciphertext = await this.coordinator.encryptMessage(this.conversationId, encoded, user, device);
-        const serverMsg  = await this.socketSvc.sendMessage(this.conversationId, ciphertext);
-        this.knownIds.add(serverMsg.id);
-
-        const reactionCached: CachedMessage = {
-          id:                serverMsg.id,
-          conversationId:    this.conversationId,
-          senderDeviceId:    device.id,
-          senderDid:         user.did,
-          plaintext:         encoded,
-          isMine:            true,
-          undecryptable:     false,
-          cacheVersion:      1,
-          encryptionVersion: 1,
-          deletedAt:         null,
-          createdAt:         serverMsg.createdAt,
-          cachedAt:          Date.now(),
-        };
-        await this.messageCacheSvc.store(reactionCached);
-      }
+      if (!this.conversation) return;
+      const reaction = newMessage(encoded);
+      this.knownIds.add(reaction.id);
+      await this.exchange.send(this.conversation, reaction)
+        .finally(() => this.outboxRepo.remove(reaction.id)); // not worth asking the user again
     } catch (err) {
       if (!environment.production) console.error('[ConversationPage] send reaction failed:', err);
     }
@@ -1393,13 +1013,7 @@ export class ConversationPage implements OnDestroy {
         return;
       }
     }
-    const dm  = this.toDisplayMessage(msg);
-    const idx = this.displayMessages.findIndex(m => m.id === dm.id);
-    if (idx !== -1) {
-      this.displayMessages[idx] = dm;
-    } else {
-      this.displayMessages.push(dm);
-    }
+    this.putDisplayed(this.toDisplayMessage(msg));
   }
 
   private processMessagesAndFilterReactions(cachedMessages: CachedMessage[]): DisplayMessage[] {
@@ -1526,17 +1140,8 @@ export class ConversationPage implements OnDestroy {
       // re-provisioning. Succeeds quickly if another currently-connected
       // device of either account can help; otherwise ensureGroupReady times
       // out on its own bounded poll (~30s) rather than hanging forever.
-      const memberDids = this.conversation?.members?.map(m => m.did);
       await this.coordinator.clearConversationGroup(this.conversationId, user, device);
-      await this.coordinator.ensureGroupReady(
-        this.conversationId,
-        participantDid,
-        user,
-        device,
-        undefined,
-        undefined,
-        memberDids,
-      );
+      await this.exchange.ready(this.conversation!);
       this.mlsGroupReady = true;
       await this.loadHistory();
       this.reestablishing = false;

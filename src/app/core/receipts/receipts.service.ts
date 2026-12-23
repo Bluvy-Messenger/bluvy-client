@@ -73,7 +73,8 @@ export class ReceiptsService implements OnDestroy {
 
   markConversationRead(conversationId: string, lastMessageId: string): void {
     this.setCount(conversationId, 0);
-    this.socketSvc.sendConversationRead(conversationId, lastMessageId);
+    void this.apiClient.post(`/v1/conversations/${conversationId}/read`, { lastMessageId })
+      .catch(err => console.warn('[Receipts] read state not sent:', err));
   }
 
   isDeliveredToPartner(conversationId: string, messageId: string): boolean {

@@ -14,9 +14,7 @@
             id="pin-unlock-input"
             class="form-field__input"
             type="password"
-            inputmode="numeric"
             autocomplete="current-password"
-            maxlength="8"
             [value]="pin"
             (input)="pin = $any($event.target).value"
             [attr.aria-invalid]="error ? 'true' : null"
@@ -31,7 +29,7 @@
         <button
           type="button"
           class="primary-btn"
-          [disabled]="unlocking || !pin.trim()"
+          [disabled]="unlocking || !pin"
           (click)="onUnlock()">
           @if (unlocking) {
             <div class="spinner spinner--sm"></div>

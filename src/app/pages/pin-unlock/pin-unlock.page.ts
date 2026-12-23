@@ -4,8 +4,7 @@ import { Subscription } from 'rxjs';
 import { IonContent, IonIcon } from '@ionic/angular/standalone';
 import { AuthService } from '../../core/auth/auth.service';
 import { SyncService } from '../../core/sync/sync.service';
-import { MlsCoordinatorBase } from '../../core/mls/coordinator/mls-coordinator.base';
-import { PushNotificationService } from '../../core/notification/push-notification.service';
+import { backupError } from '../../core/sync/passphrase';
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 
 
@@ -21,8 +20,6 @@ import { ROUTES } from '../../core/routes';
 export class PinUnlockPage implements OnInit, OnDestroy {
   private syncSvc     = inject(SyncService);
   private authSvc     = inject(AuthService);
-  private pushSvc     = inject(PushNotificationService);
-  private coordinator = inject(MlsCoordinatorBase);
   private router      = inject(Router);
   private i18n        = inject(TranslateService);
   private subs        = new Subscription();
@@ -46,7 +43,7 @@ export class PinUnlockPage implements OnInit, OnDestroy {
   }
 
   async onUnlock(): Promise<void> {
-    const pin = this.pin.trim();
+    const pin = this.pin;
     if (!pin) return;
     this.unlocking = true;
     this.error     = '';
@@ -54,29 +51,13 @@ export class PinUnlockPage implements OnInit, OnDestroy {
       await this.syncSvc.unlockWithPin(pin);
 
       this.restoring = true;
-      const result   = await this.syncSvc.restore();
-      const user     = this.authSvc.currentUser();
-      const device   = this.authSvc.currentDevice();
-      if (user && device && Object.keys(result.restoredGroupStates).length > 0) {
-        await this.coordinator.injectRestoredGroupStates(result.restoredGroupStates, user, device);
-      }
-
-      if (await this.pushSvc.shouldPromptForPermission()) {
-        await this.router.navigate([ROUTES.notificationsSetup]);
-      } else {
-        await this.router.navigate([ROUTES.conversations]);
-      }
+      await this.syncSvc.restore();
+      await this.authSvc.enter();
+      this.pin = '';
     } catch (err: unknown) {
-      this.restoring = false;
-      const httpErr = err as { status?: number };
-      if (httpErr?.status === 429) {
-        this.error = this.i18n.instant('pin_unlock.error.too_many');
-      } else if (err instanceof DOMException && err.name === 'OperationError') {
-        this.error = this.i18n.instant('pin_unlock.error.wrong_pin');
-      } else {
-        this.error = err instanceof Error ? err.message : this.i18n.instant('pin_unlock.error.unlock');
-      }
+      this.error = this.i18n.instant(backupError(err, 'pin_unlock.error.wrong_pin', 'pin_unlock.error.unlock'));
     } finally {
+      this.restoring = false;
       this.unlocking = false;
     }
   }

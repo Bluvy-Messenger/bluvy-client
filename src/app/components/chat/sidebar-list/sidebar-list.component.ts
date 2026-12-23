@@ -331,7 +331,7 @@ export class SidebarListComponent implements OnInit, OnDestroy {
         }
       }),
     );
-    this.subs.add(this.socketSvc.reconnect$.subscribe(() => void this.load()));
+    this.subs.add(this.socketSvc.connect$.subscribe(() => void this.load()));
     // Root Cause #3 fallback (see AUDIT_02/04/05): a conversation was just
     // recreated. conversation:new (handled above) adds the successor, but
     // nothing was ever removing the superseded original from this list --

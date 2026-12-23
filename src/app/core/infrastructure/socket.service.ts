@@ -1,15 +1,13 @@
 import { Injectable, NgZone, inject } from '@angular/core';
-import { Subject, ReplaySubject, Observable, throttleTime, asyncScheduler } from 'rxjs';
+import { Subject, ReplaySubject, Observable } from 'rxjs';
 import { io, Socket } from 'socket.io-client';
-import { environment } from '../../../environments/environment';
-import { StorageService } from './storage.service';
+import { ApiClientService } from './api-client.service';
 import type {
   MessageNewPayload, WelcomeNewPayload, DeviceNewPayload, MlsCommitPayload,
   PresenceSnapshotPayload, PresenceUpdatePayload,
   TypingStartPayload, TypingStopPayload, ReceiptUpdatePayload, ReceiptDeliveredPayload,
   ConversationNewPayload, ConversationUpdatedPayload, ConversationSupersededPayload, MlsRefillKeyPackagesPayload, DeviceRevokedPayload,
   MbkRotatedPayload, MessageResendRequestPayload, MessageResentPayload,
-  SendAck,
 } from './socket.types';
 import { SOCKET_EVENTS } from './socket.constants';
 import {
@@ -44,10 +42,12 @@ export type {
 @Injectable({ providedIn: 'root' })
 export class SocketService {
   private zone    = inject(NgZone);
-  private storage = inject(StorageService);
+  private apiClient = inject(ApiClientService);
 
   private socket: Socket | null = null;
-  private _hasConnectedOnce = false;
+  /** The connection wanted now: a new one after each disconnect(). */
+  private connection: symbol | null = null;
+  private _missedEvents = false;
 
   private readonly _messageNew          = new Subject<MessageNewPayload>();
   private readonly _welcomeNew          = new Subject<WelcomeNewPayload>();
@@ -62,6 +62,7 @@ export class SocketService {
   private readonly _conversationNew     = new Subject<ConversationNewPayload>();
   private readonly _conversationUpdated = new Subject<ConversationUpdatedPayload>();
   private readonly _conversationSuperseded = new Subject<ConversationSupersededPayload>();
+  private readonly _connect             = new Subject<void>();
   private readonly _reconnect           = new Subject<void>();
   private readonly _connectError        = new Subject<Error>();
   private readonly _mlsRefillKeyPackages = new Subject<MlsRefillKeyPackagesPayload>();
@@ -70,9 +71,7 @@ export class SocketService {
   private readonly _messageResendRequested = new Subject<MessageResendRequestPayload>();
   private readonly _messageResent       = new Subject<MessageResentPayload>();
 
-  readonly messageNew$: Observable<MessageNewPayload> = this._messageNew.asObservable().pipe(
-    throttleTime(100, asyncScheduler, { leading: true, trailing: true }),
-  );
+  readonly messageNew$: Observable<MessageNewPayload> = this._messageNew.asObservable();
   readonly welcomeNew$:          Observable<WelcomeNewPayload>          = this._welcomeNew.asObservable();
   readonly deviceNew$:           Observable<DeviceNewPayload>           = this._deviceNew.asObservable();
   readonly mlsCommit$:           Observable<MlsCommitPayload>           = this._mlsCommit.asObservable();
@@ -85,6 +84,8 @@ export class SocketService {
   readonly conversationNew$:     Observable<ConversationNewPayload>     = this._conversationNew.asObservable();
   readonly conversationUpdated$: Observable<ConversationUpdatedPayload> = this._conversationUpdated.asObservable();
   readonly conversationSuperseded$: Observable<ConversationSupersededPayload> = this._conversationSuperseded.asObservable();
+  /** Each time the connection opens. What happened just before was told to nobody. */
+  readonly connect$:             Observable<void>                       = this._connect.asObservable();
   readonly reconnect$:           Observable<void>                       = this._reconnect.asObservable();
   readonly connectError$:        Observable<Error>                      = this._connectError.asObservable();
   readonly mlsRefillKeyPackages$: Observable<MlsRefillKeyPackagesPayload> = this._mlsRefillKeyPackages.asObservable();
@@ -94,28 +95,63 @@ export class SocketService {
   readonly messageResent$:       Observable<MessageResentPayload>       = this._messageResent.asObservable();
 
   connect(): void {
-    if (this.socket) return;
+    if (this.connection) return;
+    void this.open(this.connection = Symbol());
+  }
 
-    this.socket = this.zone.runOutsideAngular(() =>
-      io(environment.socketUrl, {
-        auth: (cb: (data: Record<string, string>) => void) => {
-          void this.storage.getAccessToken().then(token => cb({ token: token ?? '' }));
+  private ticket(): Promise<{ url: string; ticket: string }> {
+    return this.apiClient.post('/v1/realtime/ticket');
+  }
+
+  private async open(connection: symbol): Promise<void> {
+    let first: { url: string; ticket: string } | null;
+    try {
+      first = await this.ticket();
+    } catch (err) {
+      if (this.connection !== connection) return;
+      this._missedEvents = true;
+      this._connectError.next(err as Error);
+      setTimeout(() => { if (this.connection === connection) void this.open(connection); }, 30_000);
+      return;
+    }
+    if (this.connection !== connection) return;
+
+    // Each ticket opens one connection.
+    const nextTicket = async () => {
+      const { ticket } = first ?? await this.ticket();
+      first = null;
+      return ticket;
+    };
+    const { url } = first;
+    const socket = this.socket = this.zone.runOutsideAngular(() =>
+      io(url, {
+        auth: (send: (data: Record<string, string>) => void) => {
+          nextTicket().then(ticket => send({ ticket }), () => send({}));
         },
         transports:           ['websocket', 'polling'],
-        reconnectionDelay:    1000,
-        reconnectionDelayMax: 5000,
+        reconnectionDelayMax: 30_000,
       }),
     );
 
+    // Refused, or closed by the server: Socket.IO does not try again by itself.
+    const retry = () => {
+      if (this.socket !== socket) return;
+      this._missedEvents = true;
+      if (!socket.active) setTimeout(() => { if (this.socket === socket) socket.connect(); }, 5000 + Math.random() * 5000);
+    };
+    socket.on('disconnect', retry);
+
     this.socket.on(SOCKET_EVENTS.CONNECT, () => {
-      const isReconnect = this._hasConnectedOnce;
-      this._hasConnectedOnce = true;
-      if (isReconnect) {
-        this.zone.run(() => this._reconnect.next());
-      }
+      const isReconnect = this._missedEvents;
+      this._missedEvents = false;
+      this.zone.run(() => {
+        this._connect.next();
+        if (isReconnect) this._reconnect.next();
+      });
     });
 
     this.socket.on(SOCKET_EVENTS.CONNECT_ERROR, (err: Error) => {
+      retry();
       this.zone.run(() => this._connectError.next(err));
     });
 
@@ -229,17 +265,21 @@ export class SocketService {
   }
 
   disconnect(): void {
-    this.socket?.disconnect();
+    const socket = this.socket;
+    this.connection = null;
     this.socket = null;
-    this._hasConnectedOnce = false;
+    this._missedEvents = false;
+    socket?.disconnect();
   }
 
   requestMessageResend(conversationId: string, messageId: string): void {
-    this.socket?.emit(SOCKET_EVENTS.MESSAGE_REQUEST_RESEND, { conversationId, messageId });
+    this.apiClient.post(`/v1/conversations/${conversationId}/messages/${messageId}/request-resend`)
+      .catch(err => console.warn('[Socket] resend not asked for:', err));
   }
 
   resendMessage(conversationId: string, messageId: string, ciphertext: string): void {
-    this.socket?.emit(SOCKET_EVENTS.MESSAGE_RESEND, { conversationId, messageId, ciphertext });
+    this.apiClient.post(`/v1/conversations/${conversationId}/messages/${messageId}/resend`, { ciphertext })
+      .catch(err => console.warn('[Socket] message not resent:', err));
   }
 
   sendTypingStart(conversationId: string): void {
@@ -250,35 +290,8 @@ export class SocketService {
     this.socket?.emit(SOCKET_EVENTS.TYPING_STOP, { conversationId });
   }
 
-  sendConversationRead(conversationId: string, lastMessageId: string): void {
-    this.socket?.emit(SOCKET_EVENTS.CONVERSATION_READ, { conversationId, lastMessageId });
-  }
-
   sendMessageDelivered(conversationId: string, messageId: string, senderDid: string): void {
     this.socket?.emit(SOCKET_EVENTS.MESSAGE_DELIVERED, { conversationId, messageId, senderDid });
-  }
-
-  sendMessage(conversationId: string, ciphertext: string): Promise<MessageNewPayload> {
-    return new Promise((resolve, reject) => {
-      if (!this.socket?.connected) {
-        reject(new Error('Socket not connected'));
-        return;
-      }
-
-      const timeoutId = setTimeout(() => {
-        reject(new Error('SEND_TIMEOUT: Message send acknowledgement timed out'));
-      }, 15000);
-
-      this.socket.emit(
-        SOCKET_EVENTS.MESSAGE_SEND,
-        { conversationId, ciphertext },
-        (ack: SendAck) => {
-          clearTimeout(timeoutId);
-          if (ack.ok) resolve(ack.message);
-          else reject(new Error(`${ack.code}: ${ack.message}`));
-        },
-      );
-    });
   }
 
   get connected(): boolean {

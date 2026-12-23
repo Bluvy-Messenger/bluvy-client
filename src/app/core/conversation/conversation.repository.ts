@@ -37,9 +37,9 @@ export class ConversationRepository {
     );
   }
 
-  createOrGetDm(participantDid: string): Observable<ConversationResult> {
-    return from(this.apiClient.post<ConversationResult>('/v1/conversations', { participantDid })).pipe(
-      map(mapConversationResult),
+  createOrGetDm(participantDid: string): Observable<ConversationListItem> {
+    return from(this.apiClient.post<ConversationListItem>('/v1/conversations', { participantDid })).pipe(
+      map(mapConversationListItem),
     );
   }
 
@@ -62,6 +62,16 @@ export class ConversationRepository {
       `/v1/conversations/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}`,
     )).pipe(
       map(res => mapMessageItem(res.data)),
+    );
+  }
+
+  /** @param id chosen here: sending the same message twice keeps only one */
+  sendMessage(conversationId: string, id: string, ciphertext: string): Observable<MessageItem> {
+    return from(this.apiClient.post<MessageItem>(
+      `/v1/conversations/${encodeURIComponent(conversationId)}/messages`,
+      { id, ciphertext },
+    )).pipe(
+      map(mapMessageItem),
     );
   }
 

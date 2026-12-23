@@ -14,9 +14,7 @@
             id="setup-pin-input"
             class="form-field__input"
             type="password"
-            inputmode="numeric"
             autocomplete="new-password"
-            maxlength="8"
             [value]="pin"
             (input)="pin = $any($event.target).value"
             [attr.aria-invalid]="error ? 'true' : null"
@@ -30,15 +28,15 @@
             id="setup-pin-confirm-input"
             class="form-field__input"
             type="password"
-            inputmode="numeric"
             autocomplete="new-password"
-            maxlength="8"
             [value]="pinConfirm"
             (input)="pinConfirm = $any($event.target).value"
             [attr.aria-invalid]="error ? 'true' : null"
             [attr.aria-describedby]="error ? 'setup-pin-error' : null"
           />
         </div>
+
+        <p class="pin-page__subtitle">{{ 'common.passphrase_rule' | translate }}</p>
 
         @if (error) {
           <p class="form-error" id="setup-pin-error" role="alert">{{ error }}</p>
@@ -86,12 +84,20 @@
           <span class="ack-row__text">{{ 'setup_sync.key.saved' | translate }}</span>
         </label>
 
+        @if (error) {
+          <p class="form-error" role="alert">{{ error }}</p>
+        }
+
         <button
           type="button"
           class="primary-btn"
-          [disabled]="!acknowledged"
+          [disabled]="working || !acknowledged"
           (click)="onContinue()">
-          {{ 'setup_sync.key.submit' | translate }}
+          @if (working) {
+            <div class="spinner spinner--sm"></div>
+          } @else {
+            {{ 'setup_sync.key.submit' | translate }}
+          }
         </button>
       </div>
     </div>

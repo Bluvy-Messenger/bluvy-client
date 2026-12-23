@@ -1,14 +1,11 @@
 import { Component, inject } from '@angular/core';
-import { Router } from '@angular/router';
 import { IonContent, IonIcon } from '@ionic/angular/standalone';
 import { AuthService } from '../../core/auth/auth.service';
 import { SyncService } from '../../core/sync/sync.service';
-import { MlsCoordinatorBase } from '../../core/mls/coordinator/mls-coordinator.base';
-import { environment } from '../../../environments/environment';
+import { backupError, newPassphraseError } from '../../core/sync/passphrase';
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 
 
-import { ROUTES } from '../../core/routes';
 
 @Component({
   selector: 'app-recovery-unlock',
@@ -20,8 +17,6 @@ import { ROUTES } from '../../core/routes';
 export class RecoveryUnlockPage {
   private syncSvc     = inject(SyncService);
   private authSvc     = inject(AuthService);
-  private coordinator = inject(MlsCoordinatorBase);
-  private router      = inject(Router);
   private i18n        = inject(TranslateService);
 
   step            = 'key' as 'key' | 'pin';
@@ -38,14 +33,13 @@ export class RecoveryUnlockPage {
     this.error   = '';
     try {
       await this.syncSvc.unlockWithRecoveryKey(key);
+      await this.syncSvc.restore();
       this.recoveryInput = '';
       this.step = 'pin';
     } catch (err) {
-      if (err instanceof DOMException && err.name === 'OperationError') {
-        this.error = this.i18n.instant('recovery_unlock.error.invalid_key');
-      } else {
-        this.error = err instanceof Error ? err.message : this.i18n.instant('recovery_unlock.error.unlock');
-      }
+      // A key that is not base58 fails before any request.
+      const otherwise = (err as { status?: number } | null)?.status === undefined ? 'recovery_unlock.error.invalid_key' : 'recovery_unlock.error.unlock';
+      this.error = this.i18n.instant(backupError(err, 'recovery_unlock.error.invalid_key', otherwise));
     } finally {
       this.working = false;
     }
@@ -53,36 +47,22 @@ export class RecoveryUnlockPage {
 
   async onSetNewPin(): Promise<void> {
     this.error = '';
-    if (!/^\d{4,8}$/.test(this.pin)) {
-      this.error = this.i18n.instant('common.error.pin_format');
-      return;
-    }
-    if (this.pin !== this.pinConfirm) {
-      this.error = this.i18n.instant('common.error.pin_mismatch');
+    const problem = newPassphraseError(this.pin, this.pinConfirm);
+    if (problem) {
+      this.error = this.i18n.instant(problem);
       return;
     }
     this.working = true;
     try {
       await this.syncSvc.changePin(this.pin);
-    } catch {
-      // Non-blocking — MBK is in SecureLocalStorage, user can change PIN later
-    }
-    try {
-      const result = await this.syncSvc.restore();
-      const user   = this.authSvc.currentUser();
-      const device = this.authSvc.currentDevice();
-      if (user && device && Object.keys(result.restoredGroupStates).length > 0) {
-        await this.coordinator.injectRestoredGroupStates(result.restoredGroupStates, user, device);
-      }
+      await this.authSvc.enter();
+      this.pin        = '';
+      this.pinConfirm = '';
+      this.step       = 'key';
     } catch (err) {
-      this.error = this.i18n.instant('recovery_unlock.error.restore');
-      if (!environment.production) console.error('[RecoveryUnlock] restore failed:', err);
+      this.error = this.i18n.instant(backupError(err, 'recovery_unlock.error.unlock', 'sync.error.pin_change'));
+    } finally {
+      this.working = false;
     }
-    this.working = false;
-    await this.router.navigate([ROUTES.conversations]);
-  }
-
-  async onSkipPin(): Promise<void> {
-    await this.router.navigate([ROUTES.conversations]);
   }
 }

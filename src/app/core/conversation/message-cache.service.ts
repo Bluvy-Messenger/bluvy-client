@@ -9,6 +9,7 @@ import { NativeMessageStore } from './cache/native-message-store';
 
 import { CapacitorSQLite, SQLiteConnection } from '@capacitor-community/sqlite';
 import type { CachedMessage, MessageCacheReadResult } from './conversation.types';
+import { deleteDatabase } from '../infrastructure/delete-database.util';
 
 export type { CachedMessage, MessageCacheReadResult } from './conversation.types';
 
@@ -86,21 +87,18 @@ export class MessageCacheService {
         const isConn = await sqlite.isConnection(dbName, false);
         if (isConn.result) {
           const conn = await sqlite.retrieveConnection(dbName, false);
-          await conn.delete().catch(() => {});
+          await conn.delete();
         } else {
           const conn = await sqlite.createConnection(dbName, false, 'no-encryption', 4, false);
-          await conn.delete().catch(() => {});
+          await conn.delete();
         }
       } catch (err) {
         console.error('[MessageCacheService] clearAllForUser SQLite error:', err);
+        throw err; // the messages may still be there
       }
     } else {
       const dbName = `skychat-message-cache-${sanitizedDid}`;
-      await new Promise<void>((resolve) => {
-        const req = indexedDB.deleteDatabase(dbName);
-        req.onsuccess = () => resolve();
-        req.onerror = () => resolve();
-      });
+      await deleteDatabase(dbName);
     }
 
     if (this.initializedScope && this.initializedScope.includes(userDid)) {

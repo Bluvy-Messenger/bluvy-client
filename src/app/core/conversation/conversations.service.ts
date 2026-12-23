@@ -1,6 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { Observable, Subject } from 'rxjs';
-import { tap } from 'rxjs/operators';
+import { concatMap, tap } from 'rxjs/operators';
+import { AccountIdentityService } from '../identity/account-identity.service';
 import { ConversationRepository } from './conversation.repository';
 import type {
   ConversationResult,
@@ -25,6 +26,7 @@ export type {
 @Injectable({ providedIn: 'root' })
 export class ConversationsService {
   private repo = inject(ConversationRepository);
+  private identitySvc = inject(AccountIdentityService);
 
   private conversationDeletedSubject = new Subject<string>();
   conversationDeleted$ = this.conversationDeletedSubject.asObservable();
@@ -40,8 +42,12 @@ export class ConversationsService {
     return this.repo.getConversationById(id);
   }
 
-  createOrGetDm(participantDid: string): Observable<ConversationResult> {
-    return this.repo.createOrGetDm(participantDid);
+  createOrGetDm(participantDid: string): Observable<ConversationListItem> {
+    return this.repo.createOrGetDm(participantDid).pipe(concatMap(async conversation => {
+      if (conversation.type !== 'dm' || conversation.participant.did !== participantDid) throw new Error('Not the conversation asked for');
+      await this.identitySvc.checkPeer(conversation.id, participantDid);
+      return conversation;
+    }));
   }
 
   getMessages(conversationId: string, before?: string, limit = 50): Observable<MessagesPage> {
@@ -50,6 +56,10 @@ export class ConversationsService {
 
   getMessageById(conversationId: string, messageId: string): Observable<MessageItem> {
     return this.repo.getMessageById(conversationId, messageId);
+  }
+
+  sendMessage(conversationId: string, id: string, ciphertext: string): Observable<MessageItem> {
+    return this.repo.sendMessage(conversationId, id, ciphertext);
   }
 
   deleteConversation(id: string): Observable<void> {
@@ -69,7 +79,12 @@ export class ConversationsService {
   }
 
   createGroupConversation(participantDids: string[], name?: string): Observable<ConversationListItem> {
-    return this.repo.createGroupConversation(participantDids, name);
+    return this.repo.createGroupConversation(participantDids, name).pipe(concatMap(async conversation => {
+      // The user's choice, and nobody the server would add.
+      const identity = this.identitySvc.require();
+      await identity.approveMembers(conversation.id, [identity.did, ...participantDids]);
+      return conversation;
+    }));
   }
 
   updateGroupName(id: string, name: string): Observable<ConversationListItem> {

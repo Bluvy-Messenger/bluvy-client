@@ -9,7 +9,6 @@ export const ROUTES = {
   setupSync:            '/setup-sync',
   pinUnlock:            '/pin-unlock',
   recoveryUnlock:       '/recovery-unlock',
-  migrateSync:          '/migrate-sync',
   notificationsSetup:   '/notifications-setup',
 
   conversations:      '/conversations',

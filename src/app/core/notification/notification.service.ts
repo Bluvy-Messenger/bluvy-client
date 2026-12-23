@@ -2,6 +2,7 @@ import { Injectable, Injector, inject, signal, NgZone } from '@angular/core';
 import { Router, NavigationEnd } from '@angular/router';
 import { ToastController, NavController } from '@ionic/angular/standalone';
 import { filter, firstValueFrom } from 'rxjs';
+import { MessageExchangeService } from '../conversation/message-exchange.service';
 import { SocketService, MessageNewPayload } from '../infrastructure/socket.service';
 import { AuthService } from '../auth/auth.service';
 import { ConversationsService } from '../conversation/conversations.service';
@@ -68,39 +69,8 @@ export class NotificationService {
     // b) We can display the decrypted content in the notification toast
     let decryptedText = this.translationSvc.instant('notifications.new_message');
     try {
-      const result = await this.coordinator.decryptMessage(
-        msg.conversationId,
-        msg.id,
-        msg.senderDid,
-        msg.senderDeviceId,
-        false, // isMine
-        msg.createdAt,
-        msg.ciphertext,
-        user,
-        device
-      );
-
-      if (result.state === 'plaintext') {
-        decryptedText = result.plaintext;
-        // Store in cache if not already stored
-        if (this.cacheSvc.isInitialized()) {
-          const cached: CachedMessage = {
-            id: msg.id,
-            conversationId: msg.conversationId,
-            senderDeviceId: msg.senderDeviceId,
-            senderDid: msg.senderDid,
-            plaintext: result.plaintext,
-            isMine: false,
-            undecryptable: false,
-            cacheVersion: 1,
-            encryptionVersion: 1,
-            deletedAt: null,
-            createdAt: msg.createdAt,
-            cachedAt: Date.now(),
-          };
-          await this.cacheSvc.store(cached);
-        }
-      }
+      const received = await this.injector.get(MessageExchangeService).receive(msg);
+      if (received?.plaintext) decryptedText = received.plaintext;
     } catch (err) {
       // If decryption fails, we still proceed with displaying a generic notification
     }

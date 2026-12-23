@@ -7,6 +7,7 @@ import { ContactsService } from '../../core/contact/contacts.service';
 import type { Contact, BlueskyProfile } from '../../core/contact/contact.types';
 import { ConversationsService } from '../../core/conversation/conversations.service';
 import { AuthService } from '../../core/auth/auth.service';
+import { AccountIdentityService } from '../../core/identity/account-identity.service';
 import { MlsCoordinatorBase } from '../../core/mls/coordinator/mls-coordinator.base';
 import { MessageCacheService } from '../../core/conversation/message-cache.service';
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
@@ -36,6 +37,7 @@ export class ContactDetailPage {
   private contactsSvc     = inject(ContactsService);
   private convSvc         = inject(ConversationsService);
   private authSvc         = inject(AuthService);
+  private identitySvc     = inject(AccountIdentityService);
   private coordinator     = inject(MlsCoordinatorBase);
   private messageCacheSvc = inject(MessageCacheService);
   private toastCtrl       = inject(ToastController);
@@ -52,6 +54,8 @@ export class ContactDetailPage {
   error = '';
 
   bio = '';
+  /** Null until this device has met the contact's key. */
+  safetyNumber: string | null = null;
   conversationId: string | null = null;
   sharedLinks: string[] = [];
 
@@ -72,6 +76,7 @@ export class ContactDetailPage {
     const routeParams = this.route.snapshot.paramMap;
     this.did = routeParams.get('did') || '';
     if (this.did) {
+      this.safetyNumber = await this.identitySvc.safetyNumber(this.did);
       await this.loadContact();
     }
   }
@@ -247,23 +252,6 @@ export class ContactDetailPage {
     } catch (e) {
       console.warn('Failed to load conversation details on profile:', e);
     }
-  }
-
-  getSafetyNumber(): string {
-    if (!this.did) return '';
-    const userDid = this.authSvc.currentUser()?.did || '';
-    const str = [userDid, this.did].sort().join(':');
-    let hash = 0;
-    for (let i = 0; i < str.length; i++) {
-      hash = (hash << 5) - hash + str.charCodeAt(i);
-      hash = hash & hash;
-    }
-    const abs = Math.abs(hash).toString().padStart(10, '0');
-    const block1 = abs.slice(0, 5);
-    const block2 = abs.slice(5, 10);
-    const block3 = String(Math.abs(hash * 3) % 100000).padStart(5, '0');
-    const block4 = String(Math.abs(hash * 7) % 100000).padStart(5, '0');
-    return `${block1} ${block2} ${block3} ${block4}`;
   }
 
   getMlsActive(): boolean {

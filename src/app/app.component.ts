@@ -51,6 +51,7 @@ import { MessageCacheService } from './core/conversation/message-cache.service';
 import { EmbedPreferencesService } from './core/embed/embed-preferences.service';
 import { AppPreferencesSyncService } from './core/services/app-preferences-sync.service';
 import { SyncService } from './core/sync/sync.service';
+import { AccountIdentityService } from './core/identity/account-identity.service';
 import { PeerMessageRecoveryService } from './core/mls/recovery/peer-message-recovery.service';
 import { ROUTES } from './core/routes';
 import type { WelcomeNewPayload } from './core/infrastructure/socket.types';
@@ -76,6 +77,7 @@ export class AppComponent implements OnInit, OnDestroy {
   private msgCacheSvc = inject(MessageCacheService);
   private embedPrefsSvc = inject(EmbedPreferencesService);
   private syncSvc = inject(SyncService);
+  private identitySvc = inject(AccountIdentityService);
   private router = inject(Router);
   private platform = inject(Platform);
   private toastCtrl = inject(ToastController);
@@ -170,7 +172,7 @@ export class AppComponent implements OnInit, OnDestroy {
 
     // Global welcomeNew$ subscriber (forensic audit finding F6): before this,
     // the only subscribers were conversation.page.ts (only while that
-    // conversation is open) and the dead conversation-panel.component.ts. A
+    // conversation is open). A
     // Welcome for a conversation not currently open was only picked up by the
     // next REST poll (getPendingWelcomes), which itself requires already
     // knowing the conversationId -- there is no "list all my pending
@@ -287,7 +289,7 @@ export class AppComponent implements OnInit, OnDestroy {
       if (!isActive) return;
       const user   = this.authSvc.currentUser();
       const device = this.authSvc.currentDevice();
-      if (!user || !device) return;
+      if (!user || !device || !this.identitySvc.current()) return;
       void this.kpSvc.ensureKeyPackagePool(user.did, device.id)
         .catch(err => { console.error('[AppComponent] foreground: ensureKeyPackagePool failed', err); });
       void this.embedPrefsSvc.refreshFromPds()

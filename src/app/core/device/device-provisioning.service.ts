@@ -92,6 +92,7 @@ export class DeviceProvisioningService {
   ): Promise<void> {
     if (this.sweptForDid.has(user.did)) return;
     this.sweptForDid.add(user.did);
+    this.lastResumeSweepAt = Date.now();
     await this.runCatchUpSweep(user, device, 'proactiveCatchUpSweep');
   }
 

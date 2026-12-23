@@ -1,6 +1,6 @@
 import {
   Component, input, output,
-  inject, signal, effect, OnDestroy,
+  inject, signal, OnDestroy,
 } from '@angular/core';
 import { IonIcon, IonTextarea, IonPopover } from '@ionic/angular/standalone';
 import { addIcons } from 'ionicons';
@@ -34,7 +34,6 @@ export class MessageComposerComponent implements OnDestroy {
   readonly conversationId = input<string>('');
   readonly disabled = input<boolean>(false);
   readonly replyTo = input<MessageReplyTo | null>(null);
-  readonly initialText = input<string>('');
 
   readonly send = output<string>();
   readonly sendPlace = output<PlaceData>();
@@ -50,12 +49,6 @@ export class MessageComposerComponent implements OnDestroy {
 
   constructor() {
     addIcons({ add, locationOutline, send, returnUpBackOutline, closeOutline });
-    effect(() => {
-      const draft = this.initialText();
-      if (draft) {
-        this.inputText = draft;
-      }
-    });
   }
 
   onInputChange(event: Event): void {

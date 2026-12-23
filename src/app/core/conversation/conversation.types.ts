@@ -84,6 +84,8 @@ export interface CachedMessage {
   cachedAt:          number;
   replyTo?:          MessageReplyTo | null;
   reactions?:        ReactionMap;
+  /** Needed to resend this message to someone who missed it. */
+  authorSignature?:  string;
 }
 
 export interface MessageCacheReadResult {
@@ -100,8 +102,8 @@ export interface DisplayMessage {
   createdAt:      number;
   pending:        boolean;
   failed?:        boolean;
+  /** What to send again, when failed. */
   rawText?:       string;
-  outboxLocalId?: string;
   senderDid?:     string;
   replyTo?:       MessageReplyTo | null;
   reactions?:     ReactionMap;

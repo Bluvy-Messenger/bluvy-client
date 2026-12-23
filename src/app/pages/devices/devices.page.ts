@@ -9,6 +9,7 @@ import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 
 
 import { SyncService } from '../../core/sync/sync.service';
+import { backupError } from '../../core/sync/passphrase';
 import { ROUTES } from '../../core/routes';
 
 @Component({
@@ -144,9 +145,7 @@ export class DevicesPage {
       this.rotationPin       = '';
       this.rotationStep      = 'key';
     } catch (err) {
-      this.rotationError = err instanceof Error && err.message === 'Incorrect PIN'
-        ? this.i18n.instant('devices.rotation.error.wrong_pin')
-        : this.i18n.instant('devices.rotation.error.generic');
+      this.rotationError = this.i18n.instant(backupError(err, 'devices.rotation.error.wrong_pin', 'devices.rotation.error.generic'));
     } finally {
       this.rotationWorking = false;
     }
@@ -157,6 +156,8 @@ export class DevicesPage {
   }
 
   finishRotation(): void {
+    this.newRecoveryKey    = '';
+    this.newRecoveryChunks = [];
     this.rotationModalOpen = false;
   }
 

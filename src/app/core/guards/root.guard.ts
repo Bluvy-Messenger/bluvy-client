@@ -1,17 +1,5 @@
-import { inject } from '@angular/core';
-import { CanActivateFn, Router } from '@angular/router';
-import { AuthService } from '../auth/auth.service';
+import { CanActivateFn } from '@angular/router';
+import { ROUTES } from '../routes';
+import { openOr } from './auth.guard';
 
-export const rootGuard: CanActivateFn = async () => {
-  const auth   = inject(AuthService);
-  const router = inject(Router);
-
-  if (auth.isAuthenticated()) {
-    return true;
-  }
-
-  const restored = await auth.restoreSession();
-  if (restored) return true;
-
-  return router.createUrlTree(['/welcome']);
-};
+export const rootGuard: CanActivateFn = (_, state) => openOr(ROUTES.welcome, state);

@@ -3,6 +3,7 @@ import { Capacitor } from '@capacitor/core';
 import type { IKeyStore } from './cache/message-cache.types';
 import { WebKeyStore }    from './cache/web-key-store';
 import { NativeKeyStore } from './cache/native-key-store';
+import { deleteDatabase } from '../infrastructure/delete-database.util';
 
 export interface OutboxEntry {
   localId:        string;
@@ -28,15 +29,9 @@ const DB_VERSION = 1;
 const STORE_NAME  = 'outbox';
 
 // Durable record of a message a user has just hit "send" on, written BEFORE
-// the network attempt -- so the typed text survives the app being killed
-// between encrypting/posting the message and writing the final record into
-// MessageCacheService (whose primary key, the server-assigned message id,
-// doesn't exist yet at send time). Removed once that final write succeeds.
-// No automatic resend on next launch: the socket send has no client-supplied
-// idempotency key, so blindly retrying could double-post a message that
-// actually reached the server but whose local ack was never processed.
-// Instead the plaintext is restored into the composer's input field for the
-// user to resend (or discard) themselves.
+// the network attempt, so it survives the app being killed. Removed once the
+// message is in MessageCacheService. localId is the message's own id, so
+// sending it again after a lost answer cannot post it twice.
 @Injectable({ providedIn: 'root' })
 export class OutboxRepository {
   private db: IDBDatabase | null = null;
@@ -94,6 +89,13 @@ export class OutboxRepository {
       request.onerror   = () =>
         reject(request.error ?? new Error('Could not remove outbox entry'));
     });
+  }
+
+  async clearAllForUser(userDid: string): Promise<void> {
+    this.db?.close();
+    this.db = null;
+    this.initializedScope = null;
+    await deleteDatabase(`skychat-outbox-${userDid.replace(/[^a-zA-Z0-9]/g, '_')}`);
   }
 
   // ── Private ──────────────────────────────────────────────────────────────────
@@ -165,6 +167,7 @@ export class OutboxRepository {
 
       request.onsuccess = () => {
         this.db = request.result;
+        this.db.onversionchange = () => { request.result.close(); this.db = null; }; // being erased
         resolve(request.result);
       };
       request.onerror = () =>

@@ -18,14 +18,14 @@ describe('ReceiptsService', () => {
   let receiptUpdate$:    Subject<{ conversationId: string; lastReadMessageId: string; readerDid: string }>;
   let receiptDelivered$: Subject<{ conversationId: string; messageId: string }>;
   let reconnect$:        Subject<void>;
-  let sendConversationRead: jasmine.Spy;
+  let post:              jasmine.Spy;
 
   beforeEach(() => {
     messageNew$       = makeSubject();
     receiptUpdate$    = makeSubject();
     receiptDelivered$ = makeSubject();
     reconnect$        = makeSubject();
-    sendConversationRead = jasmine.createSpy('sendConversationRead');
+    post              = jasmine.createSpy('post').and.resolveTo({});
 
     TestBed.configureTestingModule({
       providers: [
@@ -37,7 +37,6 @@ describe('ReceiptsService', () => {
             receiptUpdate$,
             receiptDelivered$,
             reconnect$,
-            sendConversationRead,
           },
         },
         {
@@ -46,7 +45,7 @@ describe('ReceiptsService', () => {
         },
         {
           provide: ApiClientService,
-          useValue: { get: () => Promise.resolve({ states: [] }) },
+          useValue: { get: () => Promise.resolve({ states: [] }), post },
         },
       ],
     });
@@ -111,9 +110,9 @@ describe('ReceiptsService', () => {
     expect(count).toBe(0);
   }));
 
-  it('markConversationRead calls sendConversationRead', () => {
+  it('markConversationRead tells the server', () => {
     svc.markConversationRead(CONV_ID, 'msg-42');
-    expect(sendConversationRead).toHaveBeenCalledWith(CONV_ID, 'msg-42');
+    expect(post).toHaveBeenCalledOnceWith(`/v1/conversations/${CONV_ID}/read`, { lastMessageId: 'msg-42' });
   });
 
   it('markConversationRead updates totalUnread$', fakeAsync(() => {

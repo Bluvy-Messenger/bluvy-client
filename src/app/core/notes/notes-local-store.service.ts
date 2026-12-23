@@ -1,5 +1,6 @@
 import { Injectable } from '@angular/core';
 import type { NoteItem } from './notes.types';
+import { deleteDatabase } from '../infrastructure/delete-database.util';
 
 const DB_VERSION = 1;
 const STORE_NAME = 'notes';
@@ -113,11 +114,7 @@ export class NotesLocalStoreService {
     if (userDid) {
       const sanitizedDid = userDid.replace(/[^a-zA-Z0-9]/g, '_');
       const dbName = `bluvy-notes-${sanitizedDid}`;
-      await new Promise<void>((resolve) => {
-        const req = indexedDB.deleteDatabase(dbName);
-        req.onsuccess = () => resolve();
-        req.onerror = () => resolve();
-      });
+      await deleteDatabase(dbName);
     }
   }
 }

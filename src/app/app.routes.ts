@@ -47,11 +47,6 @@ export const routes: Routes = [
     canActivate: [authGuard],
   },
   {
-    path: 'migrate-sync',
-    loadComponent: () => import('./pages/migrate-sync/migrate-sync.page').then(m => m.MigrateSyncPage),
-    canActivate: [authGuard],
-  },
-  {
     path: 'notifications-setup',
     loadComponent: () => import('./pages/notification-setup/notification-setup.page').then(m => m.NotificationSetupPage),
     canActivate: [authGuard],

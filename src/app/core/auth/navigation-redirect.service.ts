@@ -2,8 +2,8 @@ import { Injectable, inject, NgZone } from '@angular/core';
 import { Router } from '@angular/router';
 import { App } from '@capacitor/app';
 import { Browser } from '@capacitor/browser';
-import { MlsRepository } from '../mls/mls.repository';
-import { MlsCoordinatorBase } from '../mls/coordinator/mls-coordinator.base';
+import { firstValueFrom } from 'rxjs';
+import { ConversationsService } from '../conversation/conversations.service';
 import { AuthService } from './auth.service';
 import { ROUTES } from '../routes';
 
@@ -15,8 +15,7 @@ export interface InviteContext {
 @Injectable({ providedIn: 'root' })
 export class NavigationRedirectService {
   private readonly router      = inject(Router);
-  private readonly mlsRepo     = inject(MlsRepository);
-  private readonly coordinator = inject(MlsCoordinatorBase);
+  private readonly convSvc     = inject(ConversationsService);
   private readonly authSvc     = inject(AuthService);
   private readonly ngZone      = inject(NgZone);
 
@@ -51,8 +50,7 @@ export class NavigationRedirectService {
 
   /**
    * Checks sessionStorage for any pending invite context. If found and validated,
-   * it executes the discovery process, sets up MLS context if needed, and navigates
-   * to the conversation.
+   * it opens the conversation with that person.
    */
   async processPendingInvite(loggedInUserDid: string): Promise<boolean> {
     const cached = sessionStorage.getItem('bluvy_invite_context');
@@ -73,29 +71,12 @@ export class NavigationRedirectService {
     }
 
     try {
-      // 1. Run Discovery on the backend
-      const result = await this.mlsRepo.discover(context.targetDid);
-      const conversationId = result.conversation.id;
-
-      // 2. If we got a KeyPackage, we need to initialize the MLS group locally as the initiator
-      if (result.keyPackage) {
-        const user = this.authSvc.currentUser();
-        const device = this.authSvc.currentDevice();
-        if (user && device) {
-          await this.coordinator.prepareConversationWithKeyPackage(
-            user,
-            device,
-            context.targetDid,
-            conversationId,
-            result.keyPackage
-          );
-        }
-      }
+      const { id: conversationId } = await firstValueFrom(this.convSvc.createOrGetDm(context.targetDid));
 
       // Only clear the pending invite once it has been fully processed.
       sessionStorage.removeItem('bluvy_invite_context');
 
-      // 3. Navigate straight to the conversation page
+      // Navigate straight to the conversation page
       void this.router.navigate([ROUTES.conversation(conversationId)]);
       return true;
     } catch {

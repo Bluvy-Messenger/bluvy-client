@@ -36,10 +36,6 @@ export interface MlsCommitPayload {
   epoch:          number;
 }
 
-export type SendAck =
-  | { ok: true;  message: MessageNewPayload }
-  | { ok: false; code: string; message: string };
-
 export type PresenceStatus = 'online' | 'offline';
 
 export interface PresenceSnapshotPayload {

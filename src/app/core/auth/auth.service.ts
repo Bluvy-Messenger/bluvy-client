@@ -1,4 +1,4 @@
-import { Injectable, inject, signal, Injector } from '@angular/core';
+import { Injectable, computed, inject, signal, Injector } from '@angular/core';
 import { Router } from '@angular/router';
 import { Preferences } from '@capacitor/preferences';
 import { environment } from '../../../environments/environment';
@@ -12,11 +12,14 @@ import { KeyPackageService } from '../mls/key-package/key-package.service';
 import { DeviceProvisioningService } from '../device/device-provisioning.service';
 import { SocketService } from '../infrastructure/socket.service';
 import { SyncService } from '../sync/sync.service';
+import { AccountIdentityService } from '../identity/account-identity.service';
+import { OutboxRepository } from '../conversation/outbox.repository';
 import { ContactsService } from '../contact/contacts.service';
 import { AuthRepository } from './auth.repository';
 import type { UserProfile, AuthSessionResponse } from './auth.types';
 import { ApiClientService } from '../infrastructure/api-client.service';
 import { TokenRepository } from '../infrastructure/token.repository';
+import { deleteDatabase } from '../infrastructure/delete-database.util';
 import { SecureLocalStorageService } from '../secure-local-storage/secure-local-storage.service';
 import { MessageCacheService } from '../conversation/message-cache.service';
 import { NotificationService } from '../notification/notification.service';
@@ -33,6 +36,8 @@ import { NotesLocalStoreService } from '../notes/notes-local-store.service';
 import { ROUTES } from '../routes';
 
 export type { UserProfile } from './auth.types';
+
+const ERASE_TIMEOUT_MS = 10_000;
 
 export interface StoredAccount {
   did: string;
@@ -53,6 +58,8 @@ export class AuthService {
   private provisionSvc    = inject(DeviceProvisioningService);
   private socketSvc       = inject(SocketService);
   private syncSvc         = inject(SyncService);
+  private identitySvc     = inject(AccountIdentityService);
+  private outbox          = inject(OutboxRepository);
   private contactsSvc     = inject(ContactsService);
   private authRepo        = inject(AuthRepository);
   private apiClient       = inject(ApiClientService);
@@ -77,11 +84,16 @@ export class AuthService {
   readonly currentDevice   = signal<DeviceInfo | null>(null);
   readonly isAuthenticated = signal<boolean>(false);
 
-  private _socketErrorBound  = false;
+  /** The page that must open this account's keys on this device before anything else. */
+  readonly passphrasePage = signal<string | null>(null);
+  /** Signed in, and known whether the passphrase is needed. */
+  readonly isOpen = computed(() => this.isAuthenticated() && (this.identitySvc.current() !== null || this.passphrasePage() !== null));
+
   private _syncListenersBound = false;
-  private _refreshing         = false;
 
   constructor() {
+    // Where versions before the sign-in through the site kept the Bluesky tokens.
+    void deleteDatabase('@atproto-oauth-client').catch(err => console.warn('[AuthService] old Bluesky tokens not erased:', err));
     this.apiClient.sessionEnded$.subscribe(({ did, deviceRevoked }) => void this.onSessionEnded(did, deviceRevoked));
   }
 
@@ -115,38 +127,43 @@ export class AuthService {
     }
   }
 
-  private startSocket(): void {
-    if (!this._socketErrorBound) {
-      this._socketErrorBound = true;
-      this.socketSvc.connectError$.subscribe(async (err) => {
-        if (err.message !== 'UNAUTHORIZED') return;
-        if (!this.isAuthenticated()) return;
-        if (this._refreshing) return;
-        this._refreshing = true;
-        try {
-          await this.refreshTokens(); // signs out by itself when refused
-        } finally {
-          this._refreshing = false;
-        }
-      });
-    }
-    this.socketSvc.connect();
-  }
-
-  // Binds sync navigation once. Subjects only emit during initialize() so these
-  // subscriptions are safe to keep alive for the entire session.
+  // Binds sync navigation once. The guards send to passphrasePage(); only an
+  // account already in use has to be taken there.
   private bindSyncListeners(): void {
     if (this._syncListenersBound) return;
     this._syncListenersBound = true;
-    this.syncSvc.setupRequired$.subscribe(() => {
-      void this.router.navigate([ROUTES.setupSync]);
-    });
+    this.syncSvc.setupRequired$.subscribe(() => this.passphrasePage.set(ROUTES.setupSync));
     this.syncSvc.pinRequired$.subscribe(() => {
-      void this.router.navigate([ROUTES.pinUnlock]);
+      this.passphrasePage.set(ROUTES.pinUnlock);
+      if (this.identitySvc.current()) void this.router.navigate([ROUTES.pinUnlock]);
     });
-    this.syncSvc.migrationRequired$.subscribe(() => {
-      void this.router.navigate([ROUTES.migrateSync]);
-    });
+  }
+
+  /** Once the account key is open: nothing touches the encrypted groups before. */
+  private async activate(): Promise<void> {
+    const user = this.currentUser(), device = this.currentDevice();
+    if (!user || !device) throw new Error('Not authenticated');
+    await this.identitySvc.publish();
+    await this.kpSvc.ensureKeyPackagePool(user.did, device.id);
+    this.passphrasePage.set(null);
+    this.socketSvc.connect();
+
+    // Fire-and-forget: catches up any conversation that fell behind.
+    void this.provisionSvc.proactiveCatchUpSweep(user, device)
+      .catch(err => { if (!environment.production) console.error('[AuthService] proactiveCatchUpSweep failed', err); });
+    void this.provisionSvc.checkAndProvisionOnConnect(user, device)
+      .catch(err => { if (!environment.production) console.error('[AuthService] checkAndProvisionOnConnect failed', err); });
+  }
+
+  /** From the passphrase pages, once it was chosen or entered. */
+  async enter(): Promise<void> {
+    await this.activate();
+    await this.goHome();
+  }
+
+  private async goHome(): Promise<void> {
+    await this.router.navigate([this.passphrasePage()
+      ?? (await this.pushSvc.shouldPromptForPermission() ? ROUTES.notificationsSetup : ROUTES.conversations)]);
   }
 
   // ── Multi-Account Management ───────────────────────────────────────────────
@@ -186,7 +203,7 @@ export class AuthService {
     console.log('[AuthService] switchAccount starting for DID:', did);
     
     // 1-2. Disconnect current socket, clear in-memory active states + close any visible notification toast
-    this.leaveCurrentAccount();
+    await this.leaveCurrentAccount();
     this.badgeSvc.clearBadge(did); // Clear the unread badge for the account we're switching TO
     await this.pushSvc.onAccountSwitch();
     
@@ -197,7 +214,7 @@ export class AuthService {
     const success = await this.restoreSession();
     
     if (success) {
-      await this.router.navigate([ROUTES.conversations]);
+      await this.router.navigate([this.passphrasePage() ?? ROUTES.conversations]);
       return true;
     } else {
       console.error('[AuthService] switchAccount: restoreSession failed for DID:', did);
@@ -248,9 +265,7 @@ export class AuthService {
         .catch(() => {});
     }
 
-    // Another account may still be opening, when Android restarted the app for this link.
-    await Promise.allSettled(this.restoreSessionPromises.values());
-    this.leaveCurrentAccount();
+    await this.leaveCurrentAccount();
     this.isAuthenticated.set(false);
 
     await this.tokenRepo.setActiveDid(user.did);
@@ -264,25 +279,27 @@ export class AuthService {
     // This account needs its own push-token row.
     void this.pushSvc.onAccountSwitch();
 
-    // Otherwise the setupRequired$ or pinRequired$ subscription has navigated.
-    if (this.syncSvc.isMbkAvailable()) {
-      await this.router.navigate([await this.pushSvc.shouldPromptForPermission() ? ROUTES.notificationsSetup : ROUTES.conversations]);
-    }
+    await this.goHome();
   }
 
-  private leaveCurrentAccount(): void {
+  private async leaveCurrentAccount(): Promise<void> {
+    this.socketSvc.disconnect();
+    // Still opening, or its keys are: they must not end up in the next account.
+    await Promise.allSettled([...this.restoreSessionPromises.values(), this.syncSvc.keyWork]);
     this.socketSvc.disconnect();
     this.syncSvc.reset();
+    this.identitySvc.prepare(null);
+    this.passphrasePage.set(null);
     this.contactsSvc.reset();
     this.clearAllSingletonCaches();
     this.notifSvc.onAccountSwitch();
   }
 
   private async onSessionEnded(did: string | null, deviceRevoked: boolean): Promise<void> {
-    this.leaveCurrentAccount();
+    await this.leaveCurrentAccount();
     if (did) {
-      if (deviceRevoked) await this.eraseAccount(did);
       await this.tokenRepo.clearTokens(did);
+      if (deviceRevoked) await this.eraseAccount(did);
     }
     // Signing out may have gone on to another account.
     if (did !== await this.tokenRepo.getActiveDid()) return;
@@ -292,9 +309,11 @@ export class AuthService {
     await this.router.navigate([ROUTES.login]);
   }
 
-  private async eraseAccount(did: string): Promise<void> {
-    await this.clearSessionForDid(did);
+  /** @returns whether nothing of it is left on this device */
+  private async eraseAccount(did: string): Promise<boolean> {
+    const erased = await this.clearSessionForDid(did);
     await this.removeAccount(did);
+    return erased;
   }
 
   private clearAllSingletonCaches(): void {
@@ -311,17 +330,16 @@ export class AuthService {
   }
 
   async logout(): Promise<void> {
-    this.syncSvc.reset();
-    this.contactsSvc.reset();
-    this.clearAllSingletonCaches();
-
     const did = this.currentUser()?.did ?? null;
-    if (did) await this.eraseAccount(did);
-    // Clear local state regardless of server response.
-    await this.authRepo.logout(did !== null).catch(() => {});
-    await this.tokenRepo.clearTokens(did ?? undefined);
-
-    this.socketSvc.disconnect();
+    await this.leaveCurrentAccount();
+    if (did) {
+      await this.refreshTokens(); // valid for the sign-out below, and no other refresh under way
+      const accessToken = await this.tokenRepo.getAccessToken(did);
+      await this.tokenRepo.clearTokens(did);
+      const erased = await this.eraseAccount(did);
+      // The server takes the device out of the encrypted groups only when told that its keys are gone.
+      if (accessToken) await this.authRepo.logout(erased, accessToken).catch(err => console.warn('[AuthService] sign-out not received by the server:', err));
+    }
 
     // Check if there are other logged-in accounts
     const accounts = await this.getStoredAccounts();
@@ -432,8 +450,13 @@ export class AuthService {
     try {
       await this.retryMlsBootstrap('restoreSession: initializeForSession', () =>
         this.coordinator.initializeForSession(session.user, sessionDevice));
-      await this.retryMlsBootstrap('restoreSession: ensureKeyPackagePool', () =>
-        this.kpSvc.ensureKeyPackagePool(session.user.did, sessionDevice.id));
+      this.identitySvc.prepare(session.user.did);
+      this.bindSyncListeners();
+      await this.retryMlsBootstrap('restoreSession: sync initialize', async () => {
+        await this.syncSvc.initialize(session.user.did, session.device.id, session.user, sessionDevice);
+        if (!this.isOpen()) throw new Error('Backups could not be reached');
+      });
+      if (this.identitySvc.current()) await this.retryMlsBootstrap('restoreSession: activate', () => this.activate());
     } catch (err) {
       if (!environment.production) console.error('[AuthService] restoreSession: MLS bootstrap failed after retries', err);
       this.currentUser.set(null);
@@ -442,47 +465,35 @@ export class AuthService {
       return false;
     }
 
-    this.startSocket();
-    this.bindSyncListeners();
-
-    // Phase 6 (proactive recovery sweep, see MLS_FINAL_IMPLEMENTATION_PLAN.md):
-    // same as login() -- catch up any conversation that fell behind before the
-    // applyCommit/catch-up fixes shipped. Fire-and-forget.
-    void this.provisionSvc.proactiveCatchUpSweep(session.user, sessionDevice)
-      .catch(err => { if (!environment.production) console.error('[AuthService] restoreSession: proactiveCatchUpSweep failed', err); });
-
     await this.embedPrefsSvc.bootstrap();
     void this.embedPrefsSvc.refreshFromPds()
       .catch(err => { if (!environment.production) console.error('[AuthService] restoreSession: embed preferences refresh failed', err); });
     void this.appPrefsSyncSvc.bootstrap()
       .catch(err => { if (!environment.production) console.error('[AuthService] restoreSession: app preferences sync failed', err); });
-    void this.provisionSvc.checkAndProvisionOnConnect(session.user, sessionDevice)
-      .catch(err => { if (!environment.production) console.error('[AuthService] restoreSession: checkAndProvisionOnConnect failed', err); });
-
-    await this.syncSvc.initialize(session.user.did, session.device.id, session.user, sessionDevice)
-      .catch(err => { if (!environment.production) console.error('[AuthService] restoreSession: sync initialize failed', err); });
 
     return true;
   }
 
-  async clearSessionForDid(did: string): Promise<void> {
-    await this.secureStorage.clearMbk(did).catch(() => {});
-
-    // Clear user-specific databases
-    await this.msgCache.clearAllForUser(did).catch(() => {});
-    await this.notesLocalStore.clearAll(did).catch(() => {});
-
-    // pending-decrypt's IndexedDB is scoped by (did, deviceId) — see F14 — so
-    // clearing it needs this device's id, same as the MLS scope clear below.
-    try {
-      const device = await this.deviceSvc.get(did);
-      if (device) {
-        await this.pendingDecrypt.clearAllForUser(did, device.id).catch(() => {});
-        await this.mlsStateStorage.clearForScope(`mls:${did}:${device.id}`).catch(() => {});
-      }
-    } catch {
-      // Ignored
-    }
+  /** @returns false when something could not be erased, or not in time: another tab may hold it */
+  async clearSessionForDid(did: string): Promise<boolean> {
+    const device = await this.deviceSvc.get(did).catch(() => undefined);
+    const wipes = Promise.allSettled([
+      this.secureStorage.clearMbk(did),
+      this.identitySvc.clear(did),
+      this.msgCache.clearAllForUser(did),
+      this.outbox.clearAllForUser(did),
+      this.notesLocalStore.clearAll(did),
+      // Both are scoped by device id. Undefined: it could not be read, so nor can they be found.
+      ...(device ? [
+        this.pendingDecrypt.clearAllForUser(did, device.id),
+        this.mlsStateStorage.clearForScope(`mls:${did}:${device.id}`),
+      ] : []),
+    ]).then(results => {
+      const failures = results.filter(result => result.status === 'rejected');
+      for (const { reason } of failures) console.error('[AuthService] something could not be erased:', reason);
+      return failures.length === 0 && device !== undefined;
+    });
+    return Promise.race([wipes, new Promise<boolean>(resolve => setTimeout(() => resolve(false), ERASE_TIMEOUT_MS))]);
   }
 
   /**
@@ -527,8 +538,8 @@ export class AuthService {
         return tokens.accessToken;
       } catch (err) {
         if (ApiClientService.errorCode(err) === 'DEVICE_REVOKED') {
-          await this.eraseAccount(did);
           await this.tokenRepo.clearTokens(did);
+          await this.eraseAccount(did);
         }
         return null;
       }

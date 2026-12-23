@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { Subject, of } from 'rxjs';
+import { AccountIdentityService } from '../identity/account-identity.service';
 import { SyncService } from './sync.service';
 import { SyncRepository } from './sync.repository';
 import { FailedSyncBatchRepository } from './failed-sync-batch.repository';
@@ -37,7 +38,7 @@ describe('SyncService — MBK rotation', () => {
   beforeEach(async () => {
     const params       = buildPinKdfParams();
     const wrappingKey  = await deriveMbkWrappingKeyFromPin(PIN, params);
-    const mbkBytes     = crypto.getRandomValues(new Uint8Array(32)) as Uint8Array<ArrayBuffer>;
+    const mbkBytes     = crypto.getRandomValues(new Uint8Array(64)) as Uint8Array<ArrayBuffer>;
     realMbkBlob = {
       encryptedMbk: await encryptMbk(wrappingKey, mbkBytes),
       kdfAlgorithm: 'argon2id_hkdf',
@@ -45,7 +46,7 @@ describe('SyncService — MBK rotation', () => {
     };
 
     mockSyncRepo = jasmine.createSpyObj<SyncRepository>('SyncRepository', [
-      'getSettings', 'getMbk', 'putMbk', 'getRecoveryMbk', 'putRecoveryMbk', 'rotateMbk',
+      'getSettings', 'getMbk', 'putMbk', 'getRecoveryMbk', 'rotateMbk',
       'getData', 'getDataIds', 'postData', 'deleteData',
     ]);
     mockFailedBatchRepo = jasmine.createSpyObj<FailedSyncBatchRepository>('FailedSyncBatchRepository', ['initialize', 'saveBatch', 'getAll', 'remove']);
@@ -63,6 +64,8 @@ describe('SyncService — MBK rotation', () => {
     mockFailedBatchRepo.initialize.and.returnValue(Promise.resolve());
     mockFailedBatchRepo.getAll.and.returnValue(Promise.resolve([]));
     mockSecureStorage.hasMbk.and.returnValue(Promise.resolve(false));
+    // The backup key, then the account's own key. Wiped by the service after each reading.
+    mockSecureStorage.loadMbk.and.callFake(() => Promise.resolve({ bytes: new Uint8Array(64), keyGeneration: 1 }));
     mockSyncRepo.getSettings.and.returnValue(Promise.resolve(defaultSettings));
     mockMessageCacheSvc.isInitialized.and.returnValue(true);
     mockConvSvc.getConversations.and.returnValue(of({ data: [], cursor: null, hasMore: false }));
@@ -72,6 +75,7 @@ describe('SyncService — MBK rotation', () => {
       providers: [
         SyncService,
         { provide: SyncRepository, useValue: mockSyncRepo },
+        { provide: AccountIdentityService, useValue: { open: () => Promise.resolve() } },
         { provide: FailedSyncBatchRepository, useValue: mockFailedBatchRepo },
         { provide: KeyPackageService, useValue: jasmine.createSpyObj('KeyPackageService', ['ensureKeyPackagePool']) },
         { provide: ConversationsService, useValue: mockConvSvc },
@@ -169,7 +173,7 @@ describe('SyncService — MBK rotation', () => {
   describe('initialize() background freshness check (fast path)', () => {
     it('clears a stale local MBK detected against the backend generation', async () => {
       mockSecureStorage.hasMbk.and.returnValue(Promise.resolve(true));
-      mockSecureStorage.loadMbk.and.returnValue(Promise.resolve({ bytes: new Uint8Array(32), keyGeneration: 1 }));
+      mockSecureStorage.loadMbk.and.returnValue(Promise.resolve({ bytes: new Uint8Array(64), keyGeneration: 1 }));
       mockSyncRepo.getSettings.and.returnValue(Promise.resolve({ ...defaultSettings, keyGeneration: 2 }));
 
       await service.initialize(USER_DID, DEVICE_ID);
@@ -181,7 +185,7 @@ describe('SyncService — MBK rotation', () => {
 
     it('does nothing when the local generation already matches the backend', async () => {
       mockSecureStorage.hasMbk.and.returnValue(Promise.resolve(true));
-      mockSecureStorage.loadMbk.and.returnValue(Promise.resolve({ bytes: new Uint8Array(32), keyGeneration: 2 }));
+      mockSecureStorage.loadMbk.and.returnValue(Promise.resolve({ bytes: new Uint8Array(64), keyGeneration: 2 }));
       mockSyncRepo.getSettings.and.returnValue(Promise.resolve({ ...defaultSettings, keyGeneration: 2 }));
 
       await service.initialize(USER_DID, DEVICE_ID);
@@ -194,7 +198,7 @@ describe('SyncService — MBK rotation', () => {
       // getSettings never resolves within this test -- if initialize() awaited
       // it, this test would hang/time out instead of completing quickly.
       mockSecureStorage.hasMbk.and.returnValue(Promise.resolve(true));
-      mockSecureStorage.loadMbk.and.returnValue(Promise.resolve({ bytes: new Uint8Array(32), keyGeneration: 1 }));
+      mockSecureStorage.loadMbk.and.returnValue(Promise.resolve({ bytes: new Uint8Array(64), keyGeneration: 1 }));
       mockSyncRepo.getSettings.and.returnValue(new Promise(() => {}));
 
       await service.initialize(USER_DID, DEVICE_ID);
@@ -213,10 +217,10 @@ describe('SyncService — MBK rotation', () => {
       await service.rotateMbk(PIN);
       mockSecureStorage.storeMbk.calls.reset();
 
-      mockSecureStorage.loadMbk.and.returnValue(Promise.resolve({ bytes: new Uint8Array(32), keyGeneration: 2 }));
+      mockSecureStorage.loadMbk.and.returnValue(Promise.resolve({ bytes: new Uint8Array(64), keyGeneration: 2 }));
       mockSyncRepo.putMbk.and.returnValue(Promise.resolve(undefined));
 
-      await service.changePin('999999');
+      await service.changePin('quatre mots sans rapport');
 
       expect(mockSyncRepo.putMbk).toHaveBeenCalledTimes(1);
       expect(mockSecureStorage.storeMbk).not.toHaveBeenCalled();

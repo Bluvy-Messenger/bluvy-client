@@ -49,6 +49,14 @@
 </ion-header>
 
 <ion-content>
+  @if (warning; as warning) {
+    <div class="ion-padding security-warning" role="alert">
+      <ion-text color="danger">{{ warning.text }}</ion-text>
+      @if (warning.accept; as accept) {
+        <ion-button size="small" fill="outline" color="danger" (click)="acceptWarning(accept)">{{ 'conversation.warning.accept' | translate }}</ion-button>
+      }
+    </div>
+  }
   @if (loading) {
     <div class="loading-center">
       <div class="spinner"></div>
@@ -148,8 +156,7 @@
 <ion-footer>
   <app-message-composer
     [conversationId]="conversationId"
-    [disabled]="sending"
-    [initialText]="draftText"
+    [disabled]="sending || !conversation"
     [replyTo]="replyingTo"
     (cancelReply)="replyingTo = null"
     (send)="sendMessage($event)"

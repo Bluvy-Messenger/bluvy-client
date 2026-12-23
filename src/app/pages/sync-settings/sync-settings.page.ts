@@ -3,6 +3,7 @@ import { Router } from '@angular/router';
 import { Subscription } from 'rxjs';
 import { IonContent, IonIcon } from '@ionic/angular/standalone';
 import { SyncService } from '../../core/sync/sync.service';
+import { backupError, newPassphraseError } from '../../core/sync/passphrase';
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 
 
@@ -26,6 +27,7 @@ export class SyncSettingsPage implements OnInit, OnDestroy {
   error        = '';
 
   showChangePin   = false;
+  currentPin      = '';
   newPin          = '';
   newPinConfirm   = '';
   pinChanged      = false;
@@ -86,6 +88,14 @@ export class SyncSettingsPage implements OnInit, OnDestroy {
 
   // ── Change PIN ─────────────────────────────────────────────────────────────
 
+  unlock(): void {
+    void this.router.navigate([ROUTES.pinUnlock]);
+  }
+
+  onCurrentPinInput(event: Event): void {
+    this.currentPin = (event.target as HTMLInputElement).value;
+  }
+
   onNewPinInput(event: Event): void {
     this.newPin = (event.target as HTMLInputElement).value;
   }
@@ -96,23 +106,25 @@ export class SyncSettingsPage implements OnInit, OnDestroy {
 
   async onChangePin(): Promise<void> {
     this.error = '';
-    if (!/^\d{4,8}$/.test(this.newPin)) {
-      this.error = this.i18n.instant('common.error.pin_format');
-      return;
-    }
-    if (this.newPin !== this.newPinConfirm) {
-      this.error = this.i18n.instant('common.error.pin_mismatch');
+    const problem = newPassphraseError(this.newPin, this.newPinConfirm);
+    if (problem) {
+      this.error = this.i18n.instant(problem);
       return;
     }
     this.working = true;
     try {
+      if (!await this.syncSvc.verifyPin(this.currentPin)) {
+        this.error = this.i18n.instant('pin_unlock.error.wrong_pin');
+        return;
+      }
       await this.syncSvc.changePin(this.newPin);
+      this.currentPin    = '';
       this.newPin        = '';
       this.newPinConfirm = '';
       this.showChangePin = false;
       this.pinChanged    = true;
     } catch (err) {
-      this.error = err instanceof Error ? err.message : this.i18n.instant('sync.error.pin_change');
+      this.error = this.i18n.instant(backupError(err, 'pin_unlock.error.wrong_pin', 'sync.error.pin_change'));
     } finally {
       this.working = false;
     }

@@ -32,6 +32,9 @@
           <span>{{ (mbkAvailable ? 'sync.status.active' : 'sync.status.locked') | translate }}</span>
         </div>
         <p class="ss-description">{{ 'sync.status.desc' | translate }}</p>
+        @if (!mbkAvailable) {
+          <button class="btn btn--primary" (click)="unlock()">{{ 'pin_unlock.submit' | translate }}</button>
+        }
       </div>
     </div>
 
@@ -46,24 +49,34 @@
             <input
               class="ss-input"
               type="password"
-              inputmode="numeric"
-              maxlength="8"
+              autocomplete="current-password"
+              [placeholder]="'sync.current_pin' | translate"
+              [attr.aria-label]="'sync.current_pin' | translate"
+              [value]="currentPin"
+              (input)="onCurrentPinInput($event)"
+            />
+            <input
+              class="ss-input"
+              type="password"
+              autocomplete="new-password"
               [placeholder]="'sync.new_pin' | translate"
+              [attr.aria-label]="'sync.new_pin' | translate"
               [value]="newPin"
               (input)="onNewPinInput($event)"
             />
             <input
               class="ss-input"
               type="password"
-              inputmode="numeric"
-              maxlength="8"
+              autocomplete="new-password"
               [placeholder]="'sync.confirm_pin' | translate"
+              [attr.aria-label]="'sync.confirm_pin' | translate"
               [value]="newPinConfirm"
               (input)="onNewPinConfirmInput($event)"
             />
+            <p class="ss-description">{{ 'common.passphrase_rule' | translate }}</p>
             <button
               class="btn btn--primary"
-              [disabled]="working || !newPin || !newPinConfirm"
+              [disabled]="working || !currentPin || !newPin || !newPinConfirm"
               (click)="onChangePin()"
             >
               @if (working) { <div class="ss-spinner"></div> }

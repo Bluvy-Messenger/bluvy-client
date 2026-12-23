@@ -90,7 +90,8 @@
                 <ion-icon name="finger-print-outline" class="info-icon"></ion-icon>
                 <div class="info-text">
                   <h4>{{ 'contact_detail.safety_number' | translate }}</h4>
-                  <p class="safety-code">{{ getSafetyNumber() }}</p>
+                  <p class="safety-code">{{ safetyNumber || ('contact_detail.safety_unknown' | translate) }}</p>
+                  <p>{{ 'contact_detail.safety_help' | translate }}</p>
                 </div>
               </div>
             </div>
