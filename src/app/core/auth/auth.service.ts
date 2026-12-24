@@ -46,6 +46,9 @@ export interface StoredAccount {
   avatarUrl?: string | null;
 }
 
+const STORAGE_VERSION_KEY = 'storage.version';
+const STORAGE_VERSION     = '2';
+
 @Injectable({ providedIn: 'root' })
 export class AuthService {
   private router          = inject(Router);
@@ -247,6 +250,7 @@ export class AuthService {
 
   /** Back from the site with its code. */
   async completeSignIn(code: string): Promise<void> {
+    await this.formerVersionErased();
     const tokens = await this.oauthSvc.exchange(code);
     const { user } = await this.authRepo.getSession(tokens.accessToken);
     const local  = await this.deviceSvc.getOrCreate(user.did);
@@ -377,13 +381,8 @@ export class AuthService {
     if (sessionStorage.getItem('add_account_mode') === 'true') {
       return false;
     }
-    let activeDid = await this.tokenRepo.getActiveDid();
-    
-    // Check if we have legacy tokens
-    const legacyAccessVal = await Preferences.get({ key: 'auth.accessToken' });
-    const legacyRefreshVal = await Preferences.get({ key: 'auth.refreshToken' });
-    const hasLegacyTokens = !!(legacyAccessVal.value || legacyRefreshVal.value);
-    
+    await this.formerVersionErased();
+    const activeDid = await this.tokenRepo.getActiveDid();
     const token = await this.tokenRepo.getAccessToken(activeDid || undefined);
     if (!token) return false;
 
@@ -425,20 +424,6 @@ export class AuthService {
     this.currentDevice.set(sessionDevice);
     this.isAuthenticated.set(true);
 
-    // Migrate legacy single account if needed
-    if (!activeDid && hasLegacyTokens) {
-      activeDid = session.user.did;
-      await this.tokenRepo.setActiveDid(activeDid);
-      if (legacyAccessVal.value) {
-        await this.tokenRepo.setAccessToken(legacyAccessVal.value, activeDid);
-        await Preferences.remove({ key: 'auth.accessToken' });
-      }
-      if (legacyRefreshVal.value) {
-        await this.tokenRepo.setRefreshToken(legacyRefreshVal.value, activeDid);
-        await Preferences.remove({ key: 'auth.refreshToken' });
-      }
-    }
-
     // Save/update account in the list
     await this.addOrUpdateAccount({
       did: session.user.did,
@@ -474,15 +459,40 @@ export class AuthService {
     return true;
   }
 
+  private formerVersionErased = (): Promise<void> => {
+    const erased = this.eraseFormerVersion();
+    this.formerVersionErased = () => erased;
+    return erased;
+  };
+
+  /**
+   * Versions before the passphrase left keys and messages of another server,
+   * under a device id that is used again on Android. Notes stay: NotesService
+   * encrypts them again with the new key.
+   */
+  private async eraseFormerVersion(): Promise<void> {
+    if ((await Preferences.get({ key: STORAGE_VERSION_KEY })).value === STORAGE_VERSION) return;
+    const { keys } = await Preferences.keys();
+    const dids = new Set(keys.flatMap(key => /^(?:device\.identity|device\.id|auth\.accessToken)\.(did:.+)$/.exec(key)?.[1] ?? []));
+    for (const did of dids) {
+      if (!await this.clearSessionForDid(did, { keepNotes: true })) console.warn('[AuthService] former version not fully erased for', did);
+      await this.deviceSvc.clear(did);
+    }
+    await Promise.all(keys.filter(key => /^(auth\.(activeDid|accounts|accessToken|refreshToken)|device\.id\.)/.test(key)).map(key => Preferences.remove({ key })));
+    await this.tokenRepo.setActiveDid(null);
+    for (const key of Object.keys(localStorage).filter(key => /^(muted_conv|blocked_contact|history_cleared|bluvy_contacts)_/.test(key))) localStorage.removeItem(key);
+    await Preferences.set({ key: STORAGE_VERSION_KEY, value: STORAGE_VERSION });
+  }
+
   /** @returns false when something could not be erased, or not in time: another tab may hold it */
-  async clearSessionForDid(did: string): Promise<boolean> {
+  async clearSessionForDid(did: string, { keepNotes = false } = {}): Promise<boolean> {
     const device = await this.deviceSvc.get(did).catch(() => undefined);
     const wipes = Promise.allSettled([
       this.secureStorage.clearMbk(did),
       this.identitySvc.clear(did),
       this.msgCache.clearAllForUser(did),
       this.outbox.clearAllForUser(did),
-      this.notesLocalStore.clearAll(did),
+      ...(keepNotes ? [] : [this.notesLocalStore.clearAll(did)]),
       // Both are scoped by device id. Undefined: it could not be read, so nor can they be found.
       ...(device ? [
         this.pendingDecrypt.clearAllForUser(did, device.id),

@@ -7,9 +7,7 @@ export class LinkPreviewRepository {
   private apiClient = inject(ApiClientService);
 
   async fetchPreview(url: string): Promise<LinkPreviewMeta> {
-    const raw = await this.apiClient.get<{ data: LinkPreviewMeta }>('/v1/link-preview', {
-      params: { url },
-    });
+    const raw = await this.apiClient.post<{ data: LinkPreviewMeta }>('/v1/link-preview', { url });
     return raw.data;
   }
 

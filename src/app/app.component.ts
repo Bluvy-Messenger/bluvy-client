@@ -48,6 +48,7 @@ import { NotificationService } from './core/notification/notification.service';
 import { PushNotificationService } from './core/notification/push-notification.service';
 import { AccountBadgeService } from './core/notification/account-badge.service';
 import { MessageCacheService } from './core/conversation/message-cache.service';
+import { ConversationChangesService } from './core/conversation/conversation-changes.service';
 import { EmbedPreferencesService } from './core/embed/embed-preferences.service';
 import { AppPreferencesSyncService } from './core/services/app-preferences-sync.service';
 import { SyncService } from './core/sync/sync.service';
@@ -75,6 +76,7 @@ export class AppComponent implements OnInit, OnDestroy {
   private pushNotificationSvc = inject(PushNotificationService);
   private badgeSvc = inject(AccountBadgeService);
   private msgCacheSvc = inject(MessageCacheService);
+  private changesSvc  = inject(ConversationChangesService);
   private embedPrefsSvc = inject(EmbedPreferencesService);
   private syncSvc = inject(SyncService);
   private identitySvc = inject(AccountIdentityService);
@@ -131,6 +133,7 @@ export class AppComponent implements OnInit, OnDestroy {
     this.notificationSvc.initialize();
     this.pushNotificationSvc.initialize();
     this.badgeSvc.initListeners();
+    this.changesSvc.start();
 
     // Single source of truth for locale persistence: fires whether the
     // language change came from the user (settings page) or from applying

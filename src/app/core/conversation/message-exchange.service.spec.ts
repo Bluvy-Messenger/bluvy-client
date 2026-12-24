@@ -82,6 +82,20 @@ describe('MessageExchangeService', () => {
     expect(convSvc.sendMessage).not.toHaveBeenCalled();
   });
 
+  it('sends nothing to a group that someone who left may still read', async () => {
+    coordinator.syncMembers.and.rejectWith(new Error('commit refused'));
+    await expectAsync(exchange.send({ ...conversation, type: 'group', members: [{ did: ME }] } as ConversationListItem, written)).toBeRejected();
+    expect(coordinator.encryptMessage).not.toHaveBeenCalled();
+    expect([...waiting.keys()]).toEqual(['message']);
+  });
+
+  it('refuses a known message presented in another conversation', async () => {
+    await exchange.receive(received());
+    expect(await exchange.receive(received({ conversationId: 'other' }))).toBeNull();
+    expect(coordinator.decryptMessage).toHaveBeenCalledTimes(1);
+    expect(cached.get('message')?.conversationId).toBe('conv');
+  });
+
   it('decrypts a message once, however many ask for it', async () => {
     const both = await Promise.all([exchange.receive(received()), exchange.receive(received())]);
     expect(coordinator.decryptMessage).toHaveBeenCalledTimes(1);

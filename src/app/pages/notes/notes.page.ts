@@ -236,8 +236,7 @@ export class NotesPage implements OnInit, OnDestroy {
 
   async syncNow(): Promise<void> {
     await this.optionsPopover?.dismiss();
-    await this.notesSvc.syncWithPds();
-    await this.showToast('Notes synchronisées avec le PDS');
+    await this.showToast(this.i18n.instant(await this.notesSvc.syncWithPds() ? 'notes.synced' : 'notes.sync_failed'));
   }
 
   toggleSearch(): void {

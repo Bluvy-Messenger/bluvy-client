@@ -9,6 +9,7 @@ import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 
 
 import { SyncService } from '../../core/sync/sync.service';
+import { NotesService } from '../../core/notes/notes.service';
 import { backupError } from '../../core/sync/passphrase';
 import { ROUTES } from '../../core/routes';
 
@@ -23,6 +24,7 @@ export class DevicesPage {
   private deviceRepo = inject(DeviceRepository);
   private authSvc    = inject(AuthService);
   private syncSvc    = inject(SyncService);
+  private notesSvc   = inject(NotesService);
   private router     = inject(Router);
   private i18n       = inject(TranslateService);
 
@@ -139,7 +141,10 @@ export class DevicesPage {
     this.rotationError   = '';
     this.rotationWorking = true;
     try {
+      // Brought here while their key still opens them, then encrypted with the new one.
+      await this.notesSvc.syncWithPds();
       const result           = await this.syncSvc.rotateMbk(this.rotationPin);
+      void this.notesSvc.syncWithPds();
       this.newRecoveryKey    = result.recoveryKey;
       this.newRecoveryChunks = this.chunk(result.recoveryKey, 8);
       this.rotationPin       = '';

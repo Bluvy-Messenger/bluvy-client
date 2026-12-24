@@ -11,8 +11,8 @@ export const environment = {
   vapidPublicKey: 'BMRsiIEhGyXTJlrOKB5_I4sRnVc8OBHvRhpC6IaKKZ0b6KVGEAlDdi9ozHs-BRd_fUw2ZnINR0tBDFfCQo3aEDE',
   features: {
     deleteAccount:      false,
-    muteConversation:   false,
-    deleteConversation: false,
-    blockUser:          false,
+    muteConversation:   true,
+    deleteConversation: true,
+    blockUser:          true,
   },
 };

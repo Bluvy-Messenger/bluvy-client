@@ -13,6 +13,8 @@ export const SOCKET_EVENTS = {
   CONVERSATION_NEW:     'conversation:new',
   CONVERSATION_UPDATED: 'conversation:updated',
   CONVERSATION_SUPERSEDED: 'conversation:superseded',
+  CONVERSATION_LEFT:    'conversation:left',
+  CONVERSATION_CLEARED: 'conversation:cleared',
   CONNECT:              'connect',
   CONNECT_ERROR:        'connect_error',
   MLS_REFILL_KEY_PACKAGES: 'mls:refill_key_packages',

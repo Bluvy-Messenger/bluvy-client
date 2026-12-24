@@ -41,6 +41,11 @@ export const nativeSecureStorage = {
     await ensurePrefix();
     await SecureStorage.remove(key);
   },
+
+  async nativeRemoveStartingWith(start: string): Promise<void> {
+    await ensurePrefix();
+    for (const key of await SecureStorage.keys()) if (key.startsWith(start)) await SecureStorage.remove(key);
+  },
 };
 
 // ── Helpers ─────────────────────────────────────────────────────────────────

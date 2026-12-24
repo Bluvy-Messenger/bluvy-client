@@ -27,18 +27,10 @@
   <link rel="icon" type="image/png" href="assets/icon/favicon.png"/>
 
   <!--
-    CSP kept commented out for now — the drafted policy below referenced a stale API
-    domain (api.skychat.app instead of bluvy.app, see src/environments/environment.prod.ts)
-    and, more importantly, AT Protocol login is federated: @atproto/oauth-client-browser
-    can need to reach an arbitrary user PDS domain during sign-in, which a fixed
-    connect-src allowlist would block for anyone not on bsky.social/eurosky. Enabling
-    this needs either a wildcard/dynamic connect-src for PDS traffic or a report-only
-    rollout verified against a real login flow before enforcing — not done here since
-    this session has no browser to test against (see audit method limitations).
-    Domain list below is corrected for reference: bluvy.app (API/socket), api.qrserver.com
-    (QR code image), cdn.bsky.app (avatars), public.api.bsky.app + plc.directory (AT Proto).
+    Only the app's own scripts run. Inline styles: Angular and Ionic. Pictures and players can come from any site.
+    On a phone our server is asked through Capacitor.Http, outside this policy; localhost and 127.0.0.1 are for development.
   -->
-  <!-- <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: https://cdn.bsky.app https://api.qrserver.com; connect-src 'self' http://localhost:3000 ws://localhost:3000 https://bluvy.app wss://bluvy.app https://public.api.bsky.app https://plc.directory; object-src 'none'; base-uri 'self'; form-action 'self';" /> -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' https: data: blob:; frame-src https:; connect-src 'self' https://messenger.bluvy.app https://bluvy.app wss://bluvy.app https://public.api.bsky.app https://photon.komoot.io http://localhost:* ws://localhost:* http://127.0.0.1:* ws://127.0.0.1:*; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'"/>
 
   <!-- add to homescreen for ios -->
   <meta name="mobile-web-app-capable" content="yes"/>

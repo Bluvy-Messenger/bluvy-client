@@ -55,6 +55,8 @@ export class MessageBubbleComponent {
   readonly reactions = input<ReactionMap | undefined>(undefined);
   readonly currentUserId = input<string>('');
   readonly senderName = input<string | null>(null);
+  /** Its initial stands for a missing picture. */
+  readonly avatarName = input<string | null>(null);
   readonly senderAvatarUrl = input<string | null>(null);
   readonly place = input<PlaceData | null>(null);
 

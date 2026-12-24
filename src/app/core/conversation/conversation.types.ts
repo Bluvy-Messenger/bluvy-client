@@ -36,6 +36,9 @@ export interface ConversationListItem {
   members?:             ConversationParticipant[];
   memberCount?:         number;
   archived?:            boolean;
+  muted?:               boolean;
+  /** By this account. */
+  blocked?:             boolean;
   supersededByConversationId?: string | null;
   predecessorConversationId?: string | null;
 }

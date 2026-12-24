@@ -3,42 +3,9 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { ApiClientService } from '../infrastructure/api-client.service';
 import type { BlueskyProfile } from '../contact/contact.types';
 
-interface DidDocument {
-  service?: Array<{
-    type:            string;
-    serviceEndpoint: string;
-  }>;
-}
-
 @Injectable({ providedIn: 'root' })
 export class AtprotoRepository {
   private readonly apiClient = inject(ApiClientService);
-
-  async resolveDidToPds(did: string): Promise<string> {
-    const didDocUrl = this.buildDidDocUrl(did);
-
-    let didDoc: DidDocument;
-    try {
-      didDoc = await this.apiClient.get<DidDocument>(didDocUrl, { skipAuth: true });
-    } catch (err) {
-      if (err instanceof HttpErrorResponse) {
-        throw new Error(`DID document not found for: ${did}`);
-      }
-      throw new Error(`Could not reach DID resolver for: ${did}`);
-    }
-
-    const pdsService = didDoc.service?.find(s => s.type === 'AtprotoPersonalDataServer');
-
-    if (!pdsService?.serviceEndpoint) {
-      throw new Error('No PDS endpoint found in DID document.');
-    }
-
-    if (!pdsService.serviceEndpoint.startsWith('https://')) {
-      throw new Error('PDS endpoint must use HTTPS.');
-    }
-
-    return pdsService.serviceEndpoint;
-  }
 
   async resolveHandleToDid(handle: string): Promise<string> {
     const url = `https://public.api.bsky.app/xrpc/com.atproto.identity.resolveHandle?handle=${encodeURIComponent(handle)}`;
@@ -107,13 +74,5 @@ export class AtprotoRepository {
     } while (cursor && pages < 50);
 
     return all;
-  }
-
-  private buildDidDocUrl(did: string): string {
-    if (did.startsWith('did:plc:')) {
-      return `https://plc.directory/${did}`;
-    }
-
-    throw new Error('Unsupported DID method.');
   }
 }

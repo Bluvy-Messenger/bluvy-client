@@ -33,16 +33,28 @@ export class MessageExchangeService {
   async ready(conversation: ConversationListItem, signal?: AbortSignal): Promise<void> {
     const { user, device } = this.account();
     const { id, type, participant } = conversation;
-    const didsOf = (item: ConversationListItem) => (item.members ?? []).map(({ did }) => did);
     const isGroup = type === 'group';
     const members = isGroup ? didsOf(conversation) : [user.did, participant.did];
     await this.identitySvc.checkPeer(id, isGroup ? 'group' : participant.did);
     // The two people shown on screen, and nobody the server would add.
     if (!isGroup) await this.identitySvc.require().approveMembers(id, members);
     await this.coordinator.ensureGroupReady(id, participant.did, user, device, signal, undefined, members);
-    if (!isGroup) return;
-    await this.coordinator.syncMembers(id, members, async () => didsOf(await firstValueFrom(this.convSvc.getConversationById(id))), user, device)
-      .catch(err => console.warn('[MessageExchange] members not in step yet:', err)); // tried again before the next message
+    // Not caught: someone who left could still read what is sent.
+    if (isGroup) await this.followMembers(conversation);
+  }
+
+  /** Puts in the encrypted group the members the server knows, and takes out those who left. */
+  async followMembers({ id, ...conversation }: ConversationListItem): Promise<void> {
+    const { user, device } = this.account();
+    const latest = async () => didsOf(await firstValueFrom(this.convSvc.getConversationById(id)));
+    await this.coordinator.syncMembers(id, didsOf(conversation), latest, user, device);
+  }
+
+  /** Erases the messages kept here until then. @returns whether there were any */
+  async forget(conversationId: string, upTo: number): Promise<boolean> {
+    const { user, device } = this.account();
+    await this.cache.initialize(user.did, device.id);
+    return this.alone(conversationId, async () => await this.cache.forget(conversationId, upTo) > 0);
   }
 
   /** Again with the same message after a failure. Kept in the outbox until the server has it. */
@@ -65,13 +77,17 @@ export class MessageExchangeService {
     return sent;
   }
 
-  /** Decrypts a message once, whoever asks. Null when it has to wait for the group. */
+  /** Decrypts a message once, whoever asks. Null when it has to wait for the group, or is refused. */
   async receive(message: MessageItem): Promise<CachedMessage | null> {
     const { user, device } = this.account();
     const { id, conversationId, senderDid, senderDeviceId, createdAt, ciphertext } = message;
     await this.cache.initialize(user.did, device.id);
     return this.alone(conversationId, async () => {
       const known = await this.cache.getById(id);
+      if (known && known.conversationId !== conversationId) {
+        console.warn('[MessageExchange] message refused, it belongs to another conversation:', id);
+        return null;
+      }
       if (known && (isReadable(known) || known.deletedAt !== null)) return known;
 
       const isMine = senderDid === user.did;
@@ -126,6 +142,10 @@ export class MessageExchangeService {
     if (!user || !device) throw new Error('Not authenticated');
     return { user, device };
   }
+}
+
+function didsOf({ members }: Pick<ConversationListItem, 'members'>): string[] {
+  return (members ?? []).map(({ did }) => did);
 }
 
 function isReadable({ undecryptable, isMine, plaintext }: CachedMessage): boolean {

@@ -130,7 +130,7 @@
             <h3 class="profile-section-title">{{ 'contact_detail.actions' | translate }}</h3>
             <div class="profile-actions-row">
               @if (environment.features.muteConversation) {
-                <button class="profile-action-btn" [disabled]="!conversationId" (click)="toggleMute()">
+                <button class="profile-action-btn" [disabled]="!conversation" (click)="toggleMute()">
                   <div class="profile-action-btn__icon-wrapper">
                     <ion-icon [name]="isMuted() ? 'volume-high-outline' : 'volume-mute-outline'"></ion-icon>
                   </div>
@@ -140,7 +140,7 @@
                 </button>
               }
 
-              <button class="profile-action-btn profile-action-btn--danger" [disabled]="!conversationId" (click)="clearLocalHistoryPrompt()">
+              <button class="profile-action-btn profile-action-btn--danger" [disabled]="!conversation" (click)="clearLocalHistoryPrompt()">
                 <div class="profile-action-btn__icon-wrapper">
                   <ion-icon name="trash-outline"></ion-icon>
                 </div>
@@ -150,7 +150,7 @@
               </button>
 
               @if (environment.features.blockUser) {
-                <button class="profile-action-btn profile-action-btn--danger" (click)="blockContact()">
+                <button class="profile-action-btn profile-action-btn--danger" [disabled]="!conversation" (click)="blockContact()">
                   <div class="profile-action-btn__icon-wrapper">
                     <ion-icon name="ban-outline"></ion-icon>
                   </div>

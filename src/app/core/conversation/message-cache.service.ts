@@ -6,6 +6,7 @@ import { WebKeyStore }        from './cache/web-key-store';
 import { WebMessageStore }    from './cache/web-message-store';
 import { NativeKeyStore }     from './cache/native-key-store';
 import { NativeMessageStore } from './cache/native-message-store';
+import { nativeSecureStorage } from './cache/native-secure-storage';
 
 import { CapacitorSQLite, SQLiteConnection } from '@capacitor-community/sqlite';
 import type { CachedMessage, MessageCacheReadResult } from './conversation.types';
@@ -92,6 +93,8 @@ export class MessageCacheService {
           const conn = await sqlite.createConnection(dbName, false, 'no-encryption', 4, false);
           await conn.delete();
         }
+        // Not in the database, unlike in a browser. One for each device id this phone has had.
+        await nativeSecureStorage.nativeRemoveStartingWith(`cache:${userDid}:`);
       } catch (err) {
         console.error('[MessageCacheService] clearAllForUser SQLite error:', err);
         throw err; // the messages may still be there
@@ -272,6 +275,11 @@ export class MessageCacheService {
   async clearConversation(conversationId: string): Promise<void> {
     await this.msgStore.clearConversation(conversationId);
     localStorage.setItem(this.historyClearedKey(conversationId), String(Date.now()));
+  }
+
+  /** What the server deleted too. @returns how many were still here */
+  async forget(conversationId: string, upTo: number): Promise<number> {
+    return this.msgStore.clearConversation(conversationId, upTo);
   }
 
   // Watermark set by clearConversation(): gap-fill must not re-decrypt server

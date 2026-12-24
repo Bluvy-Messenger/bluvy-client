@@ -108,17 +108,17 @@ export class WebMessageStore implements IMessageStore {
     this.db = null;
   }
 
-  async clearConversation(conversationId: string): Promise<void> {
+  async clearConversation(conversationId: string, upTo?: number): Promise<number> {
     const db = await this.openDb();
-    const ids = await this.queryAllIds(conversationId);
-    return new Promise<void>((resolve, reject) => {
-      if (ids.length === 0) return resolve();
+    const ids = await this.queryAllIdsImpl(db, conversationId, upTo);
+    return new Promise<number>((resolve, reject) => {
+      if (ids.length === 0) return resolve(0);
       const tx = db.transaction(MSG_STORE, 'readwrite');
       const store = tx.objectStore(MSG_STORE);
       for (const id of ids) {
         store.delete(id);
       }
-      tx.oncomplete = () => resolve();
+      tx.oncomplete = () => resolve(ids.length);
       tx.onerror = () => reject(tx.error ?? new Error('Could not clear conversation messages'));
     });
   }
@@ -262,13 +262,13 @@ export class WebMessageStore implements IMessageStore {
     });
   }
 
-  private queryAllIdsImpl(db: IDBDatabase, conversationId: string): Promise<string[]> {
+  private queryAllIdsImpl(db: IDBDatabase, conversationId: string, upTo = Number.MAX_SAFE_INTEGER): Promise<string[]> {
     return new Promise<string[]>((resolve, reject) => {
       const tx      = db.transaction(MSG_STORE, 'readonly');
       const index   = tx.objectStore(MSG_STORE).index('by-conversation-created');
       const range   = IDBKeyRange.bound(
         [conversationId, 0],
-        [conversationId, Number.MAX_SAFE_INTEGER],
+        [conversationId, upTo],
       );
       const ids: string[] = [];
       const request = index.openKeyCursor(range);

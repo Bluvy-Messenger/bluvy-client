@@ -1,9 +1,9 @@
 import { Injectable, inject } from '@angular/core';
-import { AtprotoRepository } from '../auth/atproto.repository';
 import { ApiClientService } from '../infrastructure/api-client.service';
+import { LinkPreviewService } from '../link-preview/link-preview.service';
 import { toPopfeedReviewView } from './popfeed-review.mapper';
 import type { PopfeedReviewUrlMatch } from './popfeed-review-url.util';
-import type { PopfeedReviewView } from './popfeed-review.types';
+import type { PopfeedReview, PopfeedReviewView } from './popfeed-review.types';
 
 const REVIEW_COLLECTION = 'social.popfeed.feed.review';
 
@@ -16,8 +16,8 @@ interface RawProfile {
 
 @Injectable({ providedIn: 'root' })
 export class PopfeedReviewRepository {
-  private atprotoRepo = inject(AtprotoRepository);
-  private apiClient   = inject(ApiClientService);
+  private apiClient = inject(ApiClientService);
+  private previews  = inject(LinkPreviewService);
 
   // Session-lifetime dedup cache, mirroring BskyPostRepository/LinkPreviewService.
   private cache = new Map<string, Promise<PopfeedReviewView | null>>();
@@ -34,14 +34,17 @@ export class PopfeedReviewRepository {
 
   private async fetchReview(match: PopfeedReviewUrlMatch): Promise<PopfeedReviewView | null> {
     try {
-      const pdsUrl = await this.atprotoRepo.resolveDidToPds(match.did);
-      const recordUrl = `${pdsUrl}/xrpc/com.atproto.repo.getRecord?repo=${encodeURIComponent(match.did)}&collection=${REVIEW_COLLECTION}&rkey=${encodeURIComponent(match.rkey)}`;
-      const record = await this.apiClient.get<{ uri: string; value: Record<string, unknown> }>(recordUrl, { skipAuth: true });
+      const uri = `at://${match.did}/${REVIEW_COLLECTION}/${match.rkey}`;
+      const { review } = await this.apiClient.post<{ review: PopfeedReview | null }>('/v1/reviews', { uri });
+      if (!review) return null;
 
       const profileUrl = `https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile?actor=${encodeURIComponent(match.did)}`;
-      const profile = await this.apiClient.get<RawProfile>(profileUrl, { skipAuth: true }).catch(() => ({ did: match.did, handle: match.did }));
+      const [profile, poster] = await Promise.all([
+        this.apiClient.get<RawProfile>(profileUrl, { skipAuth: true }).catch(() => ({ did: match.did, handle: match.did })),
+        review.imageUrl ? this.previews.getImageObjectUrl(review.imageUrl) : null,
+      ]);
 
-      return toPopfeedReviewView(record.uri, record.value, profile);
+      return toPopfeedReviewView(review, profile, poster);
     } catch {
       return null;
     }

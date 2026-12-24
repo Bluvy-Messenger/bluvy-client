@@ -13,8 +13,8 @@ export const environment = {
   vapidPublicKey: 'BALe3cPSwSmrYhq7YoCRwm1HhjkfcTYxVi2whqys2A1SAXEPTTyehTJYsS1v_9IWZrFtVRTM5hBK2vLXPNYQwJE',
   features: {
     deleteAccount:      false,
-    muteConversation:   false,
-    deleteConversation: false,
-    blockUser:          false,
+    muteConversation:   true,
+    deleteConversation: true,
+    blockUser:          true,
   },
 };

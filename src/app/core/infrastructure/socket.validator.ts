@@ -1,4 +1,4 @@
-import type { ConversationNewPayload, ConversationUpdatedPayload, ConversationSupersededPayload, DeviceNewPayload, MessageNewPayload, MlsCommitPayload, PresenceSnapshotPayload, PresenceStatus, PresenceUpdatePayload, ReceiptDeliveredPayload, ReceiptUpdatePayload, TypingStartPayload, TypingStopPayload, WelcomeNewPayload, MlsRefillKeyPackagesPayload, DeviceRevokedPayload, MbkRotatedPayload, MessageResendRequestPayload, MessageResentPayload } from './socket.types';
+import type { ConversationNewPayload, ConversationUpdatedPayload, ConversationSupersededPayload, ConversationLeftPayload, ConversationClearedPayload, DeviceNewPayload, MessageNewPayload, MlsCommitPayload, PresenceSnapshotPayload, PresenceStatus, PresenceUpdatePayload, ReceiptDeliveredPayload, ReceiptUpdatePayload, TypingStartPayload, TypingStopPayload, WelcomeNewPayload, MlsRefillKeyPackagesPayload, DeviceRevokedPayload, MbkRotatedPayload, MessageResendRequestPayload, MessageResentPayload } from './socket.types';
 import { isObject } from './validation.util';
 
 export function validateMessageNewPayload(data: MessageNewPayload): MessageNewPayload {
@@ -119,6 +119,17 @@ export function validateConversationSupersededPayload(data: ConversationSupersed
   if (!isObject(data)) throw new Error('ConversationSupersededPayload: expected object');
   if (typeof data['oldConversationId'] !== 'string') throw new Error('ConversationSupersededPayload.oldConversationId: expected string');
   if (typeof data['newConversationId'] !== 'string') throw new Error('ConversationSupersededPayload.newConversationId: expected string');
+  return data;
+}
+
+export function validateConversationLeftPayload(data: ConversationLeftPayload): ConversationLeftPayload {
+  if (!isObject(data) || typeof data['conversationId'] !== 'string') throw new Error('ConversationLeftPayload.conversationId: expected string');
+  return data;
+}
+
+export function validateConversationClearedPayload(data: ConversationClearedPayload): ConversationClearedPayload {
+  if (!isObject(data) || !isObject(data['cleared'])) throw new Error('ConversationClearedPayload.cleared: expected object');
+  if (Object.values(data.cleared).some(upTo => typeof upTo !== 'number')) throw new Error('ConversationClearedPayload.cleared: expected numbers');
   return data;
 }
 

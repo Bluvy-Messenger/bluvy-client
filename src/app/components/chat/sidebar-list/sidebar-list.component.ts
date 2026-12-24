@@ -8,6 +8,7 @@ import { IonText, IonIcon } from '@ionic/angular/standalone';
 import { ConversationItemComponent } from '../conversation-item/conversation-item.component';
 import { AvatarComponent } from '../../ui/avatar/avatar.component';
 import { ConversationsService } from '../../../core/conversation/conversations.service';
+import { ConversationChangesService } from '../../../core/conversation/conversation-changes.service';
 import { AuthService } from '../../../core/auth/auth.service';
 import type { ConversationListItem } from '../../../core/conversation/conversation.types';
 import { PresenceService } from '../../../core/presence/presence.service';
@@ -64,6 +65,7 @@ export class SidebarListComponent implements OnInit, OnDestroy {
   private contactsSvc  = inject(ContactsService);
   private coordinator  = inject(MlsCoordinatorBase);
   private i18n         = inject(TranslateService);
+  private changesSvc   = inject(ConversationChangesService);
 
   conversations: ConversationListItem[] = [];
   loading = false;
@@ -157,8 +159,9 @@ export class SidebarListComponent implements OnInit, OnDestroy {
   async ngOnInit(): Promise<void> {
     this.setupSocketSubs();
     this.subs.add(
-      this.convSvc.conversationDeleted$.subscribe(deletedId => {
-        this.conversations = this.conversations.filter(c => c.id !== deletedId);
+      this.changesSvc.removed$.subscribe(id => {
+        this.conversations = this.conversations.filter(c => c.id !== id);
+        this.receiptsSvc.removeConversation(id);
       })
     );
     this.subs.add(
@@ -325,7 +328,9 @@ export class SidebarListComponent implements OnInit, OnDestroy {
       this.socketSvc.conversationUpdated$.subscribe(updated => {
         const idx = this.conversations.findIndex(c => c.id === updated.id);
         if (idx !== -1) {
-          this.conversations[idx] = { ...this.conversations[idx]!, name: updated.name ?? this.conversations[idx]!.name };
+          this.conversations[idx] = { ...this.conversations[idx]!, ...updated };
+          // Archived or taken back on another device.
+          if (updated.archived !== undefined && updated.archived !== this.viewingArchived) this.conversations = this.conversations.filter(c => c.id !== updated.id);
         } else {
           void this.load();
         }
@@ -369,13 +374,7 @@ export class SidebarListComponent implements OnInit, OnDestroy {
 
   private onConversationNew(payload: ConversationNewPayload): void {
     if (this.conversations.some(c => c.id === payload.id)) return;
-    const newConv: ConversationListItem = {
-      id: payload.id, type: payload.type, createdAt: payload.createdAt,
-      lastMessageAt: payload.lastMessageAt, lastMessageId: payload.lastMessageId,
-      lastMessageSenderDid: payload.lastMessageSenderDid, unreadCount: payload.unreadCount,
-      participant: payload.participant,
-    };
-    this.conversations = [newConv, ...this.conversations];
+    this.conversations = [payload, ...this.conversations];
     this.sortConversations();
   }
 

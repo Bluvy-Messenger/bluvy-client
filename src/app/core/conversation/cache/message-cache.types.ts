@@ -46,5 +46,6 @@ export interface IMessageStore {
   updateDeletedAt(id: string, deletedAt: number): Promise<void>;
   delete(id: string): Promise<void>;
   clear(): Promise<void>;
-  clearConversation(conversationId: string): Promise<void>;
+  /** @param upTo by default, all of them */
+  clearConversation(conversationId: string, upTo?: number): Promise<number>;
 }

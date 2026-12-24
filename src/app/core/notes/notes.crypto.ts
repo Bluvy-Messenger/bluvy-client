@@ -66,6 +66,7 @@ export async function encryptNotePayload(
   plain: NotePlaintext,
   keyGeneration: number,
   existingCreatedAt?: string,
+  existingUpdatedAt?: string,
 ): Promise<EncryptedNoteEnvelope> {
   const iv = crypto.getRandomValues(new Uint8Array(12)) as Uint8Array<ArrayBuffer>;
   const plainBytes = new TextEncoder().encode(JSON.stringify(plain));
@@ -84,7 +85,7 @@ export async function encryptNotePayload(
     nonce: b64Encode(iv),
     keyGeneration,
     createdAt: existingCreatedAt ?? nowIso,
-    updatedAt: nowIso,
+    updatedAt: existingUpdatedAt ?? nowIso,
   };
 }
 

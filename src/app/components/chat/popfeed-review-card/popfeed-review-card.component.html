@@ -17,12 +17,6 @@
   @case ('loaded') {
     @if (review(); as r) {
       <div class="popfeed-card">
-        @if (r.backdropUrl) {
-          <div class="popfeed-card__backdrop">
-            <img [src]="r.backdropUrl" alt="" loading="lazy" />
-          </div>
-        }
-
         <div class="popfeed-card__main">
           @if (r.posterUrl) {
             <img class="popfeed-card__poster" [src]="r.posterUrl" [alt]="r.title" loading="lazy" />

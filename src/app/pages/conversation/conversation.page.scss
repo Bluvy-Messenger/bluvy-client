@@ -242,4 +242,12 @@ ion-popover {
   }
 }
 
+.security-warning {
+  border-left: 4px solid var(--color-danger);
+  background: var(--color-surface);
+  color: var(--color-text-primary);
 
+  p { margin: 0 0 var(--space-2); }
+
+  ion-button { --color: var(--color-text-primary); --border-color: var(--color-danger); text-transform: none; }
+}

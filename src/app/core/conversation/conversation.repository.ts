@@ -75,8 +75,33 @@ export class ConversationRepository {
     );
   }
 
-  deleteConversation(id: string): Observable<void> {
-    return from(this.apiClient.delete<void>(`/v1/conversations/${encodeURIComponent(id)}`));
+  /** @returns by conversation id, until when the messages were deleted: those it was recreated from too */
+  deleteConversation(id: string): Observable<{ cleared: Record<string, number> }> {
+    return from(this.apiClient.delete<{ cleared: Record<string, number> }>(`/v1/conversations/${encodeURIComponent(id)}`));
+  }
+
+  getCleared(): Observable<{ cleared: Record<string, number> }> {
+    return from(this.apiClient.get<{ cleared: Record<string, number> }>('/v1/conversations/cleared'));
+  }
+
+  muteConversation(id: string, muted: boolean): Observable<void> {
+    return from(this.apiClient.post<void>(`/v1/conversations/${encodeURIComponent(id)}/mute`, { muted }));
+  }
+
+  /** Only someone this account has a conversation with. */
+  blockContact(did: string, blocked: boolean): Observable<void> {
+    const path = `/v1/blocks/${encodeURIComponent(did)}`;
+    return from(blocked ? this.apiClient.put<void>(path, {}) : this.apiClient.delete<void>(path));
+  }
+
+  addMember(id: string, did: string): Observable<ConversationListItem> {
+    return from(this.apiClient.post<ConversationListItem>(`/v1/conversations/${encodeURIComponent(id)}/members`, { memberDids: [did] })).pipe(
+      map(mapConversationListItem),
+    );
+  }
+
+  removeMember(id: string, did: string): Observable<void> {
+    return from(this.apiClient.delete<void>(`/v1/conversations/${encodeURIComponent(id)}/members/${encodeURIComponent(did)}`));
   }
 
   archiveConversation(id: string, archived: boolean): Observable<void> {

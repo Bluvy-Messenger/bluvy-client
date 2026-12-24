@@ -8,7 +8,7 @@
   @if (!isMine()) {
     <div class="row__avatar">
       @if (showSenderInfo()) {
-        <app-avatar [src]="senderAvatarUrl()" [handle]="senderName() || ''" size="sm"></app-avatar>
+        <app-avatar [src]="senderAvatarUrl()" [handle]="avatarName() || ''" size="sm"></app-avatar>
       }
     </div>
   }

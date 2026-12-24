@@ -219,11 +219,12 @@ export class NativeMessageStore implements IMessageStore {
     await this.db!.execute('DELETE FROM message_cache', false);
   }
 
-  async clearConversation(conversationId: string): Promise<void> {
-    await this.db!.run(
-      'DELETE FROM message_cache WHERE conversation_id = ?',
-      [conversationId],
+  async clearConversation(conversationId: string, upTo = Number.MAX_SAFE_INTEGER): Promise<number> {
+    const { changes } = await this.db!.run(
+      'DELETE FROM message_cache WHERE conversation_id = ? AND created_at <= ?',
+      [conversationId, upTo],
     );
+    return changes?.changes ?? 0;
   }
 
   // MessageCacheService.clearAllForUser()'s native branch manages its own

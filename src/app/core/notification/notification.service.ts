@@ -77,6 +77,8 @@ export class NotificationService {
 
     // Only display in-app toast if the user is NOT actively looking at this conversation AND in-app notifications are enabled
     if (this.activeConversationId() !== msg.conversationId && this.isInAppEnabled()) {
+      const conversation = await firstValueFrom(this.conversationsSvc.getConversationById(msg.conversationId)).catch(() => null);
+      if (conversation?.muted) return;
       await this.showInAppToast(msg, decryptedText);
     }
   }

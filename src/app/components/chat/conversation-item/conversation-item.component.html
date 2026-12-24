@@ -6,6 +6,9 @@
   <div class="conv-item__content">
     <div class="conv-item__row">
       <span class="conv-item__name">{{ name() }}</span>
+      @if (muted()) {
+        <ion-icon name="volume-mute-outline" class="conv-item__time" role="img" [attr.aria-label]="'conversation.muted' | translate"></ion-icon>
+      }
       @if (time()) {
         <span class="conv-item__time">{{ time() }}</span>
       }

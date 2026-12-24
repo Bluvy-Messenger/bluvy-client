@@ -5,6 +5,7 @@ import { DeviceRepository } from '../../core/device/device.repository';
 import type { DeviceItem } from '../../core/device/device.repository';
 import { AuthService } from '../../core/auth/auth.service';
 import { SyncService } from '../../core/sync/sync.service';
+import { NotesService } from '../../core/notes/notes.service';
 import { provideTranslateService } from '@ngx-translate/core';
 
 
@@ -31,6 +32,7 @@ describe('DevicesPage — MBK rotation flow', () => {
         DevicesPage,
         { provide: DeviceRepository, useValue: mockDeviceRepo },
         { provide: AuthService, useValue: mockAuthSvc },
+        { provide: NotesService, useValue: { syncWithPds: () => Promise.resolve(true) } },
         { provide: SyncService, useValue: mockSyncSvc },
         { provide: Router, useValue: mockRouter },
         // TranslateService.instant() is used only to build user-facing strings --

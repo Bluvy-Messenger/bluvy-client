@@ -6,7 +6,7 @@ import type {
   MessageNewPayload, WelcomeNewPayload, DeviceNewPayload, MlsCommitPayload,
   PresenceSnapshotPayload, PresenceUpdatePayload,
   TypingStartPayload, TypingStopPayload, ReceiptUpdatePayload, ReceiptDeliveredPayload,
-  ConversationNewPayload, ConversationUpdatedPayload, ConversationSupersededPayload, MlsRefillKeyPackagesPayload, DeviceRevokedPayload,
+  ConversationNewPayload, ConversationUpdatedPayload, ConversationSupersededPayload, ConversationLeftPayload, ConversationClearedPayload, MlsRefillKeyPackagesPayload, DeviceRevokedPayload,
   MbkRotatedPayload, MessageResendRequestPayload, MessageResentPayload,
 } from './socket.types';
 import { SOCKET_EVENTS } from './socket.constants';
@@ -24,6 +24,8 @@ import {
   validateConversationNewPayload,
   validateConversationUpdatedPayload,
   validateConversationSupersededPayload,
+  validateConversationLeftPayload,
+  validateConversationClearedPayload,
   validateMlsRefillKeyPackagesPayload,
   validateDeviceRevokedPayload,
   validateMbkRotatedPayload,
@@ -62,6 +64,8 @@ export class SocketService {
   private readonly _conversationNew     = new Subject<ConversationNewPayload>();
   private readonly _conversationUpdated = new Subject<ConversationUpdatedPayload>();
   private readonly _conversationSuperseded = new Subject<ConversationSupersededPayload>();
+  private readonly _conversationLeft    = new Subject<ConversationLeftPayload>();
+  private readonly _conversationCleared = new Subject<ConversationClearedPayload>();
   private readonly _connect             = new Subject<void>();
   private readonly _reconnect           = new Subject<void>();
   private readonly _connectError        = new Subject<Error>();
@@ -84,6 +88,8 @@ export class SocketService {
   readonly conversationNew$:     Observable<ConversationNewPayload>     = this._conversationNew.asObservable();
   readonly conversationUpdated$: Observable<ConversationUpdatedPayload> = this._conversationUpdated.asObservable();
   readonly conversationSuperseded$: Observable<ConversationSupersededPayload> = this._conversationSuperseded.asObservable();
+  readonly conversationLeft$:    Observable<ConversationLeftPayload>    = this._conversationLeft.asObservable();
+  readonly conversationCleared$: Observable<ConversationClearedPayload> = this._conversationCleared.asObservable();
   /** Each time the connection opens. What happened just before was told to nobody. */
   readonly connect$:             Observable<void>                       = this._connect.asObservable();
   readonly reconnect$:           Observable<void>                       = this._reconnect.asObservable();
@@ -231,6 +237,18 @@ export class SocketService {
       let data: ConversationSupersededPayload;
       try { data = validateConversationSupersededPayload(raw); } catch { return; }
       this.zone.run(() => this._conversationSuperseded.next(data));
+    });
+
+    this.socket.on(SOCKET_EVENTS.CONVERSATION_LEFT, (raw: ConversationLeftPayload) => {
+      let data: ConversationLeftPayload;
+      try { data = validateConversationLeftPayload(raw); } catch { return; }
+      this.zone.run(() => this._conversationLeft.next(data));
+    });
+
+    this.socket.on(SOCKET_EVENTS.CONVERSATION_CLEARED, (raw: ConversationClearedPayload) => {
+      let data: ConversationClearedPayload;
+      try { data = validateConversationClearedPayload(raw); } catch { return; }
+      this.zone.run(() => this._conversationCleared.next(data));
     });
 
     this.socket.on(SOCKET_EVENTS.MLS_REFILL_KEY_PACKAGES, (raw: MlsRefillKeyPackagesPayload) => {

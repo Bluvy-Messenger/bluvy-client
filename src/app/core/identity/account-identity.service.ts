@@ -1,8 +1,9 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { Preferences } from '@capacitor/preferences';
-import { AccountIdentity, safetyNumber } from '../mls/bluvy-crypto';
+import { AccountIdentity, TransientMlsError, safetyNumber } from '../mls/bluvy-crypto';
 import { MlsCryptoContextService } from '../mls/mls-crypto-context.service';
 import { ApiClientService } from '../infrastructure/api-client.service';
+import type { ConversationListItem } from '../conversation/conversation.types';
 
 /**
  * The key that proves which devices and messages belong to the signed-in
@@ -41,7 +42,7 @@ export class AccountIdentityService {
       secretKey,
       this.values(did, 'contact-key'),
       async contact => (await this.apiClient.get<{ accountKey: string | null }>(`/v1/account-keys/${contact}`)).accountKey,
-      this.values(did, 'members'),
+      this.approvedMembers(did),
     );
     identity.keyMismatch$.subscribe(({ did: contact, receivedKey }) => {
       if (this.current() === identity) this.keyChanges.update(all => ({ ...all, [contact]: receivedKey }));
@@ -99,6 +100,28 @@ export class AccountIdentityService {
   async clear(did: string): Promise<void> {
     const { keys } = await Preferences.keys();
     await Promise.all(keys.filter(key => key.startsWith(prefix(did))).map(key => Preferences.remove({ key })));
+  }
+
+  /**
+   * Asked before any group is joined. A conversation between two people never
+   * holds anyone else, whoever the first group received contains.
+   */
+  private approvedMembers(did: string) {
+    const kept = this.values<string[]>(did, 'members');
+    return {
+      set: kept.set,
+      get: async (conversationId: string): Promise<string[] | null> => {
+        const approved = await kept.get(conversationId);
+        if (approved) return approved;
+        const { type, participant } = await this.apiClient.get<ConversationListItem>(`/v1/conversations/${conversationId}`)
+          .catch(err => { throw new TransientMlsError('IdentityUnavailable', `Members unknown: ${String(err)}`, conversationId); });
+        const isDirect = type === 'dm';
+        await this.checkPeer(conversationId, isDirect ? participant.did : 'group');
+        if (!isDirect) return null;
+        await kept.set(conversationId, [did, participant.did]);
+        return [did, participant.did];
+      },
+    };
   }
 
   private values<T>(did: string, name: string): { get(key: string): Promise<T | null>; set(key: string, value: T): Promise<void> } {

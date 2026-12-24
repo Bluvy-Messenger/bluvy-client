@@ -1,6 +1,6 @@
-import { Component, input, output, signal } from '@angular/core';
+import { Component, computed, input, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { IonModal, IonIcon } from '@ionic/angular/standalone';
+import { IonModal, IonIcon, IonButton } from '@ionic/angular/standalone';
 import { addIcons } from 'ionicons';
 import { closeOutline, createOutline, checkmarkOutline } from 'ionicons/icons';
 import { TranslatePipe } from '@ngx-translate/core';
@@ -12,7 +12,7 @@ import type { ConversationParticipant } from '../../../core/conversation/convers
   selector: 'app-group-members-modal',
   imports: [
     FormsModule,
-    IonModal, IonIcon,
+    IonModal, IonIcon, IonButton,
     TranslatePipe,
     AvatarComponent,
   ],
@@ -25,8 +25,19 @@ export class GroupMembersModalComponent {
   readonly selfDid = input<string>('');
   readonly groupName = input<string | null>(null);
 
+  readonly ownerDid = input<string | null>(null);
+  /** Null until asked for. */
+  readonly contacts = input<ConversationParticipant[] | null>(null);
+  readonly busy = input<boolean>(false);
+
   readonly closed = output<void>();
+  readonly askContacts = output<void>();
+  readonly addMember = output<ConversationParticipant>();
+  readonly removeMember = output<ConversationParticipant>();
+  readonly leave = output<void>();
   readonly renameGroup = output<string>();
+
+  readonly candidates = computed(() => this.contacts()?.filter(({ did }) => !this.members().some(member => member.did === did)) ?? null);
 
   readonly isEditing = signal(false);
   editNameValue = '';

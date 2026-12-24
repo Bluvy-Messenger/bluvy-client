@@ -51,9 +51,9 @@
 <ion-content>
   @if (warning; as warning) {
     <div class="ion-padding security-warning" role="alert">
-      <ion-text color="danger">{{ warning.text }}</ion-text>
+      <p>{{ warning.text }}</p>
       @if (warning.accept; as accept) {
-        <ion-button size="small" fill="outline" color="danger" (click)="acceptWarning(accept)">{{ 'conversation.warning.accept' | translate }}</ion-button>
+        <ion-button size="small" fill="outline" (click)="acceptWarning(accept)">{{ 'conversation.warning.accept' | translate }}</ion-button>
       }
     </div>
   }
@@ -95,6 +95,7 @@
             [currentUserId]="currentUserId"
             [receiptStatus]="msg.isMine && msg.id === lastSentMessageId && !msg.pending && !msg.failed ? receiptStatusForLast : null"
             [senderName]="senderNameFor(msg)"
+            [avatarName]="nameOf(msg)"
             [senderAvatarUrl]="senderAvatarFor(msg)"
             (reply)="onReplyToMessage(msg)"
             (retry)="retrySendMessage(msg)"
@@ -154,9 +155,15 @@
 </ion-content>
 
 <ion-footer>
+  @if (conversation?.blocked) {
+    <div class="ion-padding-horizontal ion-text-center blocked-notice">
+      <ion-text color="medium">{{ 'conversation.you_blocked' | translate : { name: peerName } }}</ion-text>
+      <ion-button size="small" fill="clear" (click)="unblock()">{{ 'contact_detail.action.unblock' | translate }}</ion-button>
+    </div>
+  }
   <app-message-composer
     [conversationId]="conversationId"
-    [disabled]="sending || !conversation"
+    [disabled]="sending || !conversation || !!conversation.blocked"
     [replyTo]="replyingTo"
     (cancelReply)="replyingTo = null"
     (send)="sendMessage($event)"
@@ -218,5 +225,12 @@
     [groupName]="conversation?.name ?? null"
     (closed)="closeMembersModal()"
     (renameGroup)="onRenameGroup($event)"
+    [ownerDid]="conversation?.ownerDid ?? null"
+    [contacts]="contacts"
+    [busy]="changingMembers"
+    (askContacts)="loadContacts()"
+    (addMember)="addMember($event)"
+    (removeMember)="removeMember($event)"
+    (leave)="leaveGroup()"
   ></app-group-members-modal>
 }

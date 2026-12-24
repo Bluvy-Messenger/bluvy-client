@@ -96,6 +96,7 @@
             [time]="conv.lastMessageAt ? formatTime(conv.lastMessageAt) : ''"
             [unreadCount]="(receiptsSvc.unreadCount$(conv.id) | async) ?? 0"
             [online]="conv.type === 'dm' && (presenceSvc.status$(conv.participant.did) | async) === 'online'"
+            [muted]="conv.muted ?? false"
             [class.conversation-item--selected]="selectedConvId() === conv.id"
             (open)="openConversation(conv)"
           ></app-conversation-item>

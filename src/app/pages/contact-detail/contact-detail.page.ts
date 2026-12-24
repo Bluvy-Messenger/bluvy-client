@@ -1,11 +1,12 @@
 import { Component, inject } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, type Observable } from 'rxjs';
 import { IonContent, IonIcon, IonModal, ToastController } from '@ionic/angular/standalone';
 import { AvatarComponent } from '../../components/ui/avatar/avatar.component';
 import { ContactsService } from '../../core/contact/contacts.service';
 import type { Contact, BlueskyProfile } from '../../core/contact/contact.types';
 import { ConversationsService } from '../../core/conversation/conversations.service';
+import type { ConversationListItem } from '../../core/conversation/conversation.types';
 import { AuthService } from '../../core/auth/auth.service';
 import { AccountIdentityService } from '../../core/identity/account-identity.service';
 import { MlsCoordinatorBase } from '../../core/mls/coordinator/mls-coordinator.base';
@@ -56,7 +57,7 @@ export class ContactDetailPage {
   bio = '';
   /** Null until this device has met the contact's key. */
   safetyNumber: string | null = null;
-  conversationId: string | null = null;
+  conversation: ConversationListItem | null = null;
   sharedLinks: string[] = [];
 
   isInviteModalOpen = false;
@@ -212,7 +213,7 @@ export class ContactDetailPage {
   async loadAdditionalData(): Promise<void> {
     this.bio = '';
     this.sharedLinks = [];
-    this.conversationId = null;
+    this.conversation = null;
 
     try {
       const res = await fetch(`https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile?actor=${encodeURIComponent(this.did)}`);
@@ -230,14 +231,14 @@ export class ContactDetailPage {
 
     try {
       const page = await firstValueFrom(this.convSvc.getConversations(undefined, 100));
-      const existing = page.data.find(c => c.participant.did === this.did);
+      const existing = page.data.find(c => c.type === 'dm' && c.participant.did === this.did);
       if (existing) {
-        this.conversationId = existing.id;
+        this.conversation = existing;
         const user = this.authSvc.currentUser();
         const device = this.authSvc.currentDevice();
         if (user && device) {
           await this.messageCacheSvc.initialize(user.did, device.id);
-          const cacheResult = await this.messageCacheSvc.getMessages(this.conversationId, 500, true);
+          const cacheResult = await this.messageCacheSvc.getMessages(existing.id, 500, true);
           const linkRegex = /https?:\/\/[^\s$.?#].[^\s]*/gi;
           const links: string[] = [];
           for (const msg of cacheResult.messages) {
@@ -255,26 +256,21 @@ export class ContactDetailPage {
   }
 
   getMlsActive(): boolean {
-    if (!this.conversationId) return false;
-    return this.coordinator.isConversationReady(this.conversationId);
+    return !!this.conversation && this.coordinator.isConversationReady(this.conversation.id);
   }
 
   isMuted(): boolean {
-    if (!this.conversationId) return false;
-    return localStorage.getItem('muted_conv_' + this.conversationId) === 'true';
+    return this.conversation?.muted ?? false;
   }
 
-  toggleMute(): void {
-    if (!this.conversationId) return;
-    if (this.isMuted()) {
-      localStorage.removeItem('muted_conv_' + this.conversationId);
-    } else {
-      localStorage.setItem('muted_conv_' + this.conversationId, 'true');
-    }
+  async toggleMute(): Promise<void> {
+    if (!this.conversation) return;
+    const muted = !this.isMuted();
+    await this.change({ muted }, this.convSvc.muteConversation(this.conversation.id, muted));
   }
 
   async clearLocalHistoryPrompt(): Promise<void> {
-    if (!this.conversationId) return;
+    if (!this.conversation) return;
     const confirmClear = confirm(this.i18n.instant('contact_detail.confirm_clear_history') || this.i18n.instant('conversation.confirm_clear_history'));
     if (!confirmClear) return;
 
@@ -282,7 +278,7 @@ export class ContactDetailPage {
     const device = this.authSvc.currentDevice();
     if (!user || !device) return;
 
-    await this.messageCacheSvc.clearConversation(this.conversationId);
+    await this.messageCacheSvc.clearConversation(this.conversation.id);
     this.sharedLinks = [];
     const toast = await this.toastCtrl.create({
       message: 'Historique local effacé avec succès.',
@@ -294,27 +290,22 @@ export class ContactDetailPage {
   }
 
   isBlocked(): boolean {
-    return localStorage.getItem('blocked_contact_' + this.did) === 'true';
+    return this.conversation?.blocked ?? false;
   }
 
   async blockContact(): Promise<void> {
-    if (this.isBlocked()) {
-      localStorage.removeItem('blocked_contact_' + this.did);
-      const toast = await this.toastCtrl.create({
-        message: 'Contact débloqué avec succès.',
-        duration: 3000,
-        color: 'success',
-        position: 'bottom'
-      });
-      await toast.present();
-    } else {
-      localStorage.setItem('blocked_contact_' + this.did, 'true');
-      const toast = await this.toastCtrl.create({
-        message: 'Contact bloqué avec succès.',
-        duration: 3000,
-        color: 'success',
-        position: 'bottom'
-      });
+    const blocked = !this.isBlocked();
+    if (blocked && !confirm(this.i18n.instant('contact_detail.confirm_block', { name: this.contact?.displayName || this.contact?.handle }))) return;
+    await this.change({ blocked }, this.convSvc.blockContact(this.did, blocked));
+  }
+
+  private async change(changed: Partial<ConversationListItem>, request: Observable<void>): Promise<void> {
+    try {
+      await firstValueFrom(request);
+      if (this.conversation) this.conversation = { ...this.conversation, ...changed };
+    } catch (err) {
+      console.error('[ContactDetail] change refused:', err);
+      const toast = await this.toastCtrl.create({ message: this.i18n.instant('conversation.change_failed'), duration: 4000, position: 'bottom', color: 'danger' });
       await toast.present();
     }
   }

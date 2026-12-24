@@ -43,10 +43,40 @@
                   &nbsp;&middot; {{ 'conversation.you_label' | translate }}
                 }
               </span>
-              <span class="member-handle">&#64;{{ member.handle }}</span>
+              <span class="member-handle">
+                &#64;{{ member.handle }}
+                @if (member.did === ownerDid()) {
+                  &nbsp;&middot; {{ 'conversation.group_owner' | translate }}
+                }
+              </span>
             </div>
+            @if (ownerDid() === selfDid() && member.did !== selfDid()) {
+              <ion-button class="member-remove" size="small" fill="clear" color="danger" [disabled]="busy()" (click)="removeMember.emit(member)">
+                {{ 'conversation.remove_member' | translate }}
+              </ion-button>
+            }
           </div>
         }
+        @if (candidates(); as people) {
+          <h3 class="ion-padding-horizontal">{{ 'conversation.add_member' | translate }}</h3>
+          @for (person of people; track person.did) {
+            <div class="member-row">
+              <app-avatar [src]="person.avatarUrl" [handle]="person.handle" size="md"></app-avatar>
+              <div class="member-info">
+                <span class="member-name">{{ person.displayName || person.handle }}</span>
+                <span class="member-handle">&#64;{{ person.handle }}</span>
+              </div>
+              <ion-button class="member-add" size="small" fill="clear" [disabled]="busy()" (click)="addMember.emit(person)">
+                {{ 'conversation.add' | translate }}
+              </ion-button>
+            </div>
+          } @empty {
+            <p class="ion-padding-horizontal">{{ 'conversation.no_candidate' | translate }}</p>
+          }
+        } @else {
+          <ion-button class="show-candidates" fill="clear" [disabled]="busy()" (click)="askContacts.emit()">{{ 'conversation.add_member' | translate }}</ion-button>
+        }
+        <ion-button class="leave-group" fill="clear" color="danger" [disabled]="busy()" (click)="leave.emit()">{{ 'conversation.leave' | translate }}</ion-button>
       </div>
     </div>
   </ng-template>

@@ -22,6 +22,8 @@ import { TypingIndicatorComponent } from '../../components/chat/typing-indicator
 import { PresenceService } from '../../core/presence/presence.service';
 import { AuthService } from '../../core/auth/auth.service';
 import { ConversationsService } from '../../core/conversation/conversations.service';
+import { ConversationChangesService } from '../../core/conversation/conversation-changes.service';
+import { ContactsService } from '../../core/contact/contacts.service';
 import type { ConversationListItem, ConversationParticipant } from '../../core/conversation/conversation.types';
 import { MlsCoordinatorBase } from '../../core/mls/coordinator/mls-coordinator.base';
 import { SocketService } from '../../core/infrastructure/socket.service';
@@ -47,6 +49,11 @@ import { ROUTES } from '../../core/routes';
 
 function newMessage(plaintext: string): OutgoingMessage {
   return { id: crypto.randomUUID(), plaintext, createdAt: Date.now() };
+}
+
+/** One of these people blocked the other. */
+function isBlockedError(err: unknown): boolean {
+  return err instanceof HttpErrorResponse && err.error?.error?.code === 'BLOCKED';
 }
 
 @Component({
@@ -77,6 +84,8 @@ export class ConversationPage implements OnDestroy {
   private router          = inject(Router);
   private authSvc         = inject(AuthService);
   private convSvc         = inject(ConversationsService);
+  private changesSvc      = inject(ConversationChangesService);
+  private contactsSvc     = inject(ContactsService);
   private coordinator     = inject(MlsCoordinatorBase);
   private socketSvc       = inject(SocketService);
   private connectivitySvc = inject(ConnectivityService);
@@ -395,7 +404,7 @@ export class ConversationPage implements OnDestroy {
       if (!environment.production) console.error('[ConversationPage] message not sent:', err);
       if (this.conversationId !== conversation.id) return;
       this.showOutgoing(message, { failed: true });
-      this.error = this.i18n.instant('conversation.send_failed');
+      this.error = this.i18n.instant(isBlockedError(err) ? 'conversation.cannot_write' : 'conversation.send_failed');
     } finally {
       this.sending = false;
       this.cdr.detectChanges();
@@ -656,6 +665,8 @@ export class ConversationPage implements OnDestroy {
   }
 
   showMembersModal = false;
+  changingMembers = false;
+  contacts: ConversationParticipant[] | null = null;
 
   get selfDid(): string {
     return this.authSvc.currentUser()?.did ?? '';
@@ -671,12 +682,16 @@ export class ConversationPage implements OnDestroy {
   }
 
   resolveMember(did: string | undefined): ConversationParticipant | undefined {
-    if (!did) return undefined;
-    return this.conversation?.members?.find(m => m.did === did);
+    if (!did || !this.conversation) return undefined;
+    const { members, participant } = this.conversation;
+    return (members ?? [participant]).find(m => m.did === did);
   }
 
   senderNameFor(msg: DisplayMessage): string | null {
-    if (msg.isMine || this.conversation?.type !== 'group') return null;
+    return msg.isMine || this.conversation?.type !== 'group' ? null : this.nameOf(msg);
+  }
+
+  nameOf(msg: DisplayMessage): string | null {
     const member = this.resolveMember(msg.senderDid);
     return member?.displayName || member?.handle || null;
   }
@@ -694,6 +709,7 @@ export class ConversationPage implements OnDestroy {
 
   closeMembersModal(): void {
     this.showMembersModal = false;
+    this.contacts = null;
   }
 
   onRenameGroup(newName: string): void {
@@ -710,15 +726,64 @@ export class ConversationPage implements OnDestroy {
     });
   }
 
-  isMuted(): boolean {
-    return localStorage.getItem('muted_conv_' + this.conversationId) === 'true';
+  get peerName(): string {
+    const { displayName = null, handle = '' } = this.conversation?.participant ?? {};
+    return displayName || handle;
   }
 
-  toggleMute(): void {
-    if (this.isMuted()) {
-      localStorage.removeItem('muted_conv_' + this.conversationId);
-    } else {
-      localStorage.setItem('muted_conv_' + this.conversationId, 'true');
+  isMuted(): boolean {
+    return this.conversation?.muted ?? false;
+  }
+
+  async toggleMute(): Promise<void> {
+    const muted = !this.isMuted();
+    await this.change(conversation => firstValueFrom(this.convSvc.muteConversation(conversation.id, muted)).then(() => ({ muted })));
+  }
+
+  async unblock(): Promise<void> {
+    await this.change(({ participant }) => firstValueFrom(this.convSvc.blockContact(participant.did, false)).then(() => ({ blocked: false })));
+  }
+
+  async loadContacts(): Promise<void> {
+    await this.change(async () => {
+      const { bluvyContacts } = await this.contactsSvc.sync(this.selfDid);
+      this.contacts = bluvyContacts;
+      return {};
+    });
+  }
+
+  async addMember(person: ConversationParticipant): Promise<void> {
+    if (!confirm(this.i18n.instant('conversation.add_confirm', { name: person.displayName || person.handle }))) return;
+    await this.change(conversation => this.changesSvc.addMember(conversation, person.did));
+  }
+
+  async removeMember(person: ConversationParticipant): Promise<void> {
+    if (!confirm(this.i18n.instant('conversation.remove_confirm', { name: person.displayName || person.handle }))) return;
+    await this.change(async conversation => ({ members: (await this.changesSvc.removeMember(conversation, person.did)).members }));
+  }
+
+  async leaveGroup(): Promise<void> {
+    if (!confirm(this.i18n.instant('conversation.leave_confirm'))) return;
+    await this.change(({ id }) => this.changesSvc.leave(id).then(() => ({})));
+  }
+
+  private async change(action: (conversation: ConversationListItem) => Promise<Partial<ConversationListItem>>): Promise<void> {
+    const { conversation } = this;
+    if (!conversation || this.changingMembers) return;
+    this.changingMembers = true;
+    try {
+      const changed = await action(conversation);
+      if (this.conversation?.id === conversation.id) this.conversation = { ...this.conversation, ...changed };
+    } catch (err) {
+      console.error('[ConversationPage] change refused:', err);
+      const toast = await this.toastCtrl.create({
+        message: this.i18n.instant(isBlockedError(err) ? 'conversation.cannot_add' : 'conversation.change_failed'),
+        duration: 4000, position: 'bottom', color: 'danger',
+      });
+      await toast.present();
+    } finally {
+      this.changingMembers = false;
+      this.cdr.detectChanges();
     }
   }
 
@@ -739,14 +804,8 @@ export class ConversationPage implements OnDestroy {
     const confirmDelete = confirm(this.i18n.instant('conversation.confirm_delete'));
     if (!confirmDelete) return;
 
-    try {
-      await this.messageCacheSvc.clearConversation(this.conversationId);
-      await firstValueFrom(this.convSvc.deleteConversation(this.conversationId));
-      void this.router.navigate([ROUTES.conversations]);
-    } catch (e) {
-      console.error('Failed to delete conversation:', e);
-      alert('Could not delete conversation from server. Please try again.');
-    }
+    // removed$ closes the page.
+    await this.change(({ id }) => this.changesSvc.delete(id).then(() => ({})));
   }
 
   async toggleArchive(): Promise<void> {
@@ -868,8 +927,30 @@ export class ConversationPage implements OnDestroy {
     this.subs.add(
       this.socketSvc.conversationUpdated$.subscribe(updated => {
         if (updated.id === this.conversationId && this.conversation) {
-          this.conversation = { ...this.conversation, name: updated.name, members: updated.members ?? this.conversation.members };
+          this.conversation = { ...this.conversation, ...updated };
         }
+      }),
+    );
+
+    // Deleted or left, here or on another device, or removed by the owner.
+    this.subs.add(
+      this.changesSvc.removed$.subscribe(id => {
+        if (id !== this.conversationId || !this.conversation) return;
+        this.showMembersModal = false;
+        this.contacts = null;
+        this.conversation = null;
+        this.displayMessages = [];
+        void this.router.navigate([ROUTES.conversations]);
+        // Not asked for on this screen.
+        if (!this.changingMembers) void this.toastCtrl.create({ message: this.i18n.instant('conversation.load_error.not_found'), duration: 4000, position: 'bottom' }).then(toast => toast.present());
+      }),
+    );
+
+    this.subs.add(
+      this.changesSvc.cleared$.subscribe(id => {
+        if (id !== this.conversationId || !this.conversation) return;
+        this.displayMessages = [];
+        void this.loadHistory().catch(err => console.warn('[Conversation] history not reloaded:', err));
       }),
     );
 
@@ -891,7 +972,11 @@ export class ConversationPage implements OnDestroy {
             await this.coordinator.fetchAndProcessPendingWelcome(convId, user, device);
             await this.coordinator.replayPendingDecrypts(convId, user, device);
             await this.coordinator.retryUndecryptableFromCache(convId, user, device);
-            if (this.conversationId === convId) await this.loadHistory();
+            const latest = await firstValueFrom(this.convSvc.getConversationById(convId));
+            if (this.conversation?.id === convId) {
+              this.conversation = latest;
+              await this.loadHistory();
+            }
             this.cdr.detectChanges();
           } catch (err) {
             if (!environment.production) console.warn('[MLS] reconnect recovery failed:', err);

@@ -28,9 +28,6 @@ export class ConversationsService {
   private repo = inject(ConversationRepository);
   private identitySvc = inject(AccountIdentityService);
 
-  private conversationDeletedSubject = new Subject<string>();
-  conversationDeleted$ = this.conversationDeletedSubject.asObservable();
-
   private conversationArchivedSubject = new Subject<{ id: string; archived: boolean }>();
   conversationArchived$ = this.conversationArchivedSubject.asObservable();
 
@@ -62,10 +59,12 @@ export class ConversationsService {
     return this.repo.sendMessage(conversationId, id, ciphertext);
   }
 
-  deleteConversation(id: string): Observable<void> {
-    return this.repo.deleteConversation(id).pipe(
-      tap(() => this.conversationDeletedSubject.next(id))
-    );
+  muteConversation(id: string, muted: boolean): Observable<void> {
+    return this.repo.muteConversation(id, muted);
+  }
+
+  blockContact(did: string, blocked: boolean): Observable<void> {
+    return this.repo.blockContact(did, blocked);
   }
 
   archiveConversation(id: string, archived: boolean): Observable<void> {

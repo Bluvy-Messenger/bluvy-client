@@ -1,3 +1,4 @@
+import type { ConversationParticipant } from '../conversation/conversation.types';
 export interface MessageNewPayload {
   id:             string;
   conversationId: string;
@@ -58,6 +59,8 @@ export interface ConversationNewPayload {
   lastMessageId:        string | null;
   lastMessageSenderDid: string | null;
   unreadCount:          number;
+  name?:                string | null;
+  members?:             ConversationParticipant[];
   participant: {
     did:         string;
     handle:      string;
@@ -72,6 +75,10 @@ export interface ConversationUpdatedPayload {
   name?:                string | null;
   avatarUrl?:           string | null;
   ownerDid?:            string | null;
+  archived?:            boolean;
+  muted?:               boolean;
+  blocked?:             boolean;
+  memberCount?:         number;
   createdAt:            number;
   lastMessageAt:        number | null;
   lastMessageId:        string | null;
@@ -90,6 +97,12 @@ export interface ConversationUpdatedPayload {
     avatarUrl:   string | null;
   }>;
 }
+
+/** This account left a group, or was removed from it. */
+export interface ConversationLeftPayload { conversationId: string; }
+
+/** By conversation id, until when this account deleted its messages. */
+export interface ConversationClearedPayload { cleared: Record<string, number>; }
 
 // Emitted to every member's currently-connected devices when a conversation
 // is recreated (Root Cause #3 fallback — see AUDIT_02/04/05, Phase 9).
