@@ -14,9 +14,13 @@ const SURFACE_LIGHT_BSKY     = '#FFFFFF';
 const SURFACE_DARK_BSKY      = '#151D28';
 const SURFACE_DARK_BLACK     = '#000000';
 const SURFACE_LIGHT_MU       = '#F7F7F2';
-const SURFACE_DARK_MU        = '#1F1F1F';
+const SURFACE_DARK_MU        = '#1A1A1A';
 const SURFACE_LIGHT_BLACKSKY = '#F8FAF9';
 const SURFACE_DARK_BLACKSKY  = '#161E27';
+const SURFACE_BLACK_BLACKSKY = '#070C0C';
+
+/** Added by MainActivity.kt to the Tauri app on Android. */
+const systemBars = (window as { BluvySystemBars?: { setColor(hex: string): void } }).BluvySystemBars;
 
 @Injectable({ providedIn: 'root' })
 export class ThemeService {
@@ -180,7 +184,7 @@ export class ThemeService {
     let surfaceColor = SURFACE_LIGHT_BSKY;
     if (isDark) {
       if (darkStyle === 'black') {
-        surfaceColor = SURFACE_DARK_BLACK;
+        surfaceColor = palette === 'blacksky' ? SURFACE_BLACK_BLACKSKY : SURFACE_DARK_BLACK;
       } else {
         surfaceColor = palette === 'mu' ? SURFACE_DARK_MU : palette === 'blacksky' ? SURFACE_DARK_BLACKSKY : SURFACE_DARK_BSKY;
       }
@@ -191,6 +195,7 @@ export class ThemeService {
   }
 
   private syncNativeStatusBar(color: string): void {
+    systemBars?.setColor(color);
     if (Capacitor.getPlatform() !== 'android') return;
     void EdgeToEdge.setStatusBarColor({ color });
     void EdgeToEdge.setNavigationBarColor({ color });
