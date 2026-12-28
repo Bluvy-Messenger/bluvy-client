@@ -18,6 +18,10 @@ pub fn run() {
             .plugin(tauri_plugin_autostart::Builder::new().args([desktop::HIDDEN]).build())
     };
 
+    // Computers have WebAuthn in the page: Windows Hello, security keys.
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(tauri_plugin_biometric::init());
+
     builder
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_http::init())

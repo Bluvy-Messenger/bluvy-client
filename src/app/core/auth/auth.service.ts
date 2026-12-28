@@ -12,6 +12,7 @@ import { KeyPackageService } from '../mls/key-package/key-package.service';
 import { DeviceProvisioningService } from '../device/device-provisioning.service';
 import { SocketService } from '../infrastructure/socket.service';
 import { SyncService } from '../sync/sync.service';
+import { AppLockService } from '../app-lock/app-lock.service';
 import { AccountIdentityService } from '../identity/account-identity.service';
 import { OutboxRepository } from '../conversation/outbox.repository';
 import { ContactsService } from '../contact/contacts.service';
@@ -71,6 +72,7 @@ export class AuthService {
   private msgCache        = inject(MessageCacheService);
   private embedPrefsSvc   = inject(EmbedPreferencesService);
   private injector        = inject(Injector);
+  private lockSvc         = inject(AppLockService);
   // Lazy-resolved to break circular dependency (NotificationService / AppPreferencesSyncService -> AuthService)
   private get notifSvc(): NotificationService         { return this.injector.get(NotificationService); }
   private get appPrefsSyncSvc(): AppPreferencesSyncService { return this.injector.get(AppPreferencesSyncService); }
@@ -317,6 +319,8 @@ export class AuthService {
   private async eraseAccount(did: string): Promise<boolean> {
     const erased = await this.clearSessionForDid(did);
     await this.removeAccount(did);
+    // The next person may not be this one. Another account still here stays behind the lock.
+    if (!(await this.getStoredAccounts()).length) this.lockSvc.turnOff();
     return erased;
   }
 

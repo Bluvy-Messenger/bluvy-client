@@ -465,3 +465,10 @@ ion-checkbox {
 
   &--danger, &--danger &__icon { color: var(--color-danger); }
 }
+
+/* Locked: dialogs too, which Ionic adds next to the pages. Notifications stay, without their text. */
+ion-app.is-locked > :not(app-lock-screen, .custom-toast-overlay, .offline-banner) {
+  visibility: hidden !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}

@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/mobile-schema.json",
+  "identifier": "android",
+  "description": "What only a phone has",
+  "platforms": ["android"],
+  "windows": ["main"],
+  "permissions": ["biometric:default"]
+}

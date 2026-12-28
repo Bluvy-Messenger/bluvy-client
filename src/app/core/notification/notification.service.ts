@@ -1,4 +1,4 @@
-import { Injectable, Injector, inject, signal, NgZone } from '@angular/core';
+import { Injectable, Injector, effect, inject, signal, NgZone } from '@angular/core';
 import { Router, NavigationEnd } from '@angular/router';
 import { isTauri } from '@tauri-apps/api/core';
 import { sendNotification } from '@tauri-apps/plugin-notification';
@@ -13,6 +13,7 @@ import { MessageCacheService, CachedMessage } from '../conversation/message-cach
 import { MlsCoordinatorBase } from '../mls/coordinator/mls-coordinator.base';
 import { TranslateService } from '@ngx-translate/core';
 import { PushNotificationService } from './push-notification.service';
+import { AppLockService } from '../app-lock/app-lock.service';
 import { ROUTES } from '../routes';
 
 @Injectable({ providedIn: 'root' })
@@ -29,6 +30,7 @@ export class NotificationService {
   private readonly toastCtrl         = inject(ToastController);
   private readonly translationSvc   = inject(TranslateService);
   private readonly zone             = inject(NgZone);
+  private readonly lockSvc          = inject(AppLockService);
 
   private readonly activeConversationId = signal<string | null>(null);
 
@@ -43,6 +45,11 @@ export class NotificationService {
   private closingTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly TOAST_DURATION_MS  = 4500;
   private readonly CLOSE_ANIMATION_MS = 380;
+
+  constructor() {
+    // It may show a message.
+    effect(() => { if (this.lockSvc.locked()) this.closeToast(); });
+  }
 
   initialize(): void {
     // 1. Track active conversation from route
@@ -70,7 +77,8 @@ export class NotificationService {
     // Decrypt the message in the background first so that:
     // a) It's added to the cache (this automatically updates UI previews in sidebar-list)
     // b) We can display the decrypted content in the notification toast
-    let decryptedText = this.translationSvc.instant('notifications.new_message');
+    const newMessage = this.translationSvc.instant('notifications.new_message');
+    let decryptedText = newMessage;
     try {
       const received = await this.injector.get(MessageExchangeService).receive(msg);
       if (received?.plaintext) decryptedText = received.plaintext;
@@ -80,14 +88,17 @@ export class NotificationService {
 
     // Only display in-app toast if the user is NOT actively looking at this conversation AND in-app notifications are enabled
     // In the Tauri app, the system tells what comes while its window is hidden or behind others.
-    const unseen = isTauri() && !document.hasFocus();
-    if (unseen ? this.injector.get(PushNotificationService).isPushEnabled() : this.activeConversationId() !== msg.conversationId && this.isInAppEnabled()) {
+    // Locked, no conversation is being looked at, and no text may show.
+    const bySystem = this.injector.get(PushNotificationService).isPushEnabled();
+    const locked = this.lockSvc.locked();
+    const unseen = isTauri() && (!document.hasFocus() || locked && bySystem);
+    if (unseen ? bySystem : (locked || this.activeConversationId() !== msg.conversationId) && this.isInAppEnabled()) {
       const conversation = await firstValueFrom(this.conversationsSvc.getConversationById(msg.conversationId)).catch(() => null);
       if (conversation?.muted) return;
       const sender = await this.senderOf(msg);
       // Not the message: the system may keep it, or show it on a locked screen.
-      if (unseen) sendNotification({ title: sender.displayName, body: this.translationSvc.instant('notifications.new_message') });
-      else this.showInAppToast(msg, decryptedText, sender);
+      if (unseen) sendNotification({ title: sender.displayName, body: newMessage });
+      else this.showInAppToast(msg, this.lockSvc.locked() ? newMessage : decryptedText, sender);
     }
   }
 

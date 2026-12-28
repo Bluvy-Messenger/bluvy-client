@@ -1,10 +1,13 @@
-<ion-app>
+<ion-app [class.is-locked]="isLocked()">
   @if (!connectivitySvc.online()) {
     <div class="offline-banner" role="status" aria-live="polite">
       {{ 'connectivity.offline' | translate }}
     </div>
   }
-  <ion-router-outlet></ion-router-outlet>
+  <ion-router-outlet [attr.inert]="isLocked() ? '' : null"></ion-router-outlet>
+  @if (isLocked()) {
+    <app-lock-screen></app-lock-screen>
+  }
 
   <!-- Custom In-App Notification Toast (Overlay bypasses Shadow DOM limitations) -->
   @if (notificationSvc.isToastOpen()) {

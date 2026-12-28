@@ -1,4 +1,4 @@
-import { Component, OnInit, OnDestroy, ViewChild, effect, inject } from '@angular/core';
+import { Component, OnInit, OnDestroy, ViewChild, computed, effect, inject } from '@angular/core';
 import { Router } from '@angular/router';
 import { Subscription } from 'rxjs';
 import { environment } from '../environments/environment';
@@ -55,13 +55,15 @@ import { SyncService } from './core/sync/sync.service';
 import { AccountIdentityService } from './core/identity/account-identity.service';
 import { PeerMessageRecoveryService } from './core/mls/recovery/peer-message-recovery.service';
 import { ROUTES } from './core/routes';
+import { AppLockService } from './core/app-lock/app-lock.service';
+import { LockScreenComponent } from './components/ui/lock-screen/lock-screen.component';
 import type { WelcomeNewPayload } from './core/infrastructure/socket.types';
 
 @Component({
   selector: 'app-root',
   templateUrl: 'app.component.html',
   styleUrl: 'app.component.scss',
-  imports: [IonApp, IonRouterOutlet, IonIcon, TranslatePipe],
+  imports: [IonApp, IonRouterOutlet, IonIcon, TranslatePipe, LockScreenComponent],
 })
 export class AppComponent implements OnInit, OnDestroy {
   private authSvc      = inject(AuthService);
@@ -85,7 +87,11 @@ export class AppComponent implements OnInit, OnDestroy {
   private toastCtrl = inject(ToastController);
   private i18n = inject(TranslateService);
   private appPrefsSyncSvc = inject(AppPreferencesSyncService);
+  private lockSvc = inject(AppLockService);
   readonly connectivitySvc = inject(ConnectivityService);
+
+  /** Signed out, there is nothing to hide, and no passphrase to compare with. */
+  protected readonly isLocked = computed(() => this.lockSvc.locked() && this.authSvc.isAuthenticated());
 
   @ViewChild(IonRouterOutlet) private routerOutlet?: IonRouterOutlet;
 
@@ -114,6 +120,12 @@ export class AppComponent implements OnInit, OnDestroy {
       heart, heartOutline, playCircle, repeat, repeatOutline, cloudOfflineOutline,
       createOutline, closeOutline, closeCircle, alertCircleOutline,
       bookmark, bookmarkOutline, pin, pinOutline, cloudDoneOutline, timeOutline, lockClosed, arrowUpOutline,
+    });
+
+    // An open dialog keeps the keyboard for itself, even hidden: the passphrase could not be typed.
+    effect(() => {
+      const isLocked = this.isLocked();
+      document.querySelectorAll('ion-modal, ion-alert, ion-action-sheet, ion-popover, ion-loading').forEach(overlay => overlay.classList.toggle('ion-disable-focus-trap', isLocked));
     });
 
     // Asked once per app session.
@@ -310,6 +322,12 @@ export class AppComponent implements OnInit, OnDestroy {
     // stays coordinated with Ionic's own default pop handler (priority 0)
     // instead of running a second, uncoordinated navigation in parallel.
     void App.addListener('backButton', () => {});
+
+    // Before Ionic closes a dialog (100): the lock is left only by being recognised.
+    this.platform.backButton.subscribeWithPriority(1000, processNextHandler => {
+      if (this.isLocked()) void App.minimizeApp();
+      else processNextHandler();
+    });
 
     // Priority 1 runs before Ionic's own default handler (priority 0,
     // which calls NavController.pop()). If the ion-router-outlet stack can

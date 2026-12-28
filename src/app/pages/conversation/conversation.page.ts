@@ -1,5 +1,5 @@
 import {
-  Component, OnDestroy, ViewChild, ChangeDetectorRef, inject,
+  Component, OnDestroy, ViewChild, ChangeDetectorRef, inject, effect,
 } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { AsyncPipe } from '@angular/common';
@@ -40,6 +40,7 @@ import { MessagePayloadHelper } from '../../core/conversation/message-payload.he
 import { SyncService } from '../../core/sync/sync.service';
 import { TypingService } from '../../core/typing/typing.service';
 import { ReceiptsService } from '../../core/receipts/receipts.service';
+import { AppLockService } from '../../core/app-lock/app-lock.service';
 import { EmbedSessionOverrideService } from '../../core/embed/embed-session-override.service';
 import { environment } from '../../../environments/environment';
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
@@ -98,6 +99,8 @@ export class ConversationPage implements OnDestroy {
   private syncSvc         = inject(SyncService);
   private typingSvc       = inject(TypingService);
   private receiptsSvc     = inject(ReceiptsService);
+  private lockSvc         = inject(AppLockService);
+  private readonly readOnceUnlocked = effect(() => { if (!this.lockSvc.locked()) this.markReadIfVisible(); });
   private embedSessionSvc = inject(EmbedSessionOverrideService);
   private toastCtrl       = inject(ToastController);
   private peerRecoverySvc = inject(PeerMessageRecoveryService);
@@ -831,6 +834,7 @@ export class ConversationPage implements OnDestroy {
   }
 
   private markReadIfVisible(): void {
+    if (this.lockSvc.locked()) return;
     // Messages spliced in from a superseded conversation's history (see
     // MessageCacheService.spliceHistory) carry a synthetic client-only cache
     // key ("spliced:<newConvId>:<originalId>"), never a real server-side

@@ -1,0 +1,5 @@
+:host {
+  position: absolute;
+  inset: 0;
+  z-index: 9000; // under the message banner and the offline one
+}

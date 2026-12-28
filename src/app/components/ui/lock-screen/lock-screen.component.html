@@ -1,0 +1,25 @@
+<ion-content class="pin-page-content">
+  <div class="pin-page">
+    <div class="pin-page__hero">
+      <ion-icon name="lock-closed-outline" class="pin-page__icon"></ion-icon>
+      <h1 class="pin-page__title">{{ 'lock.locked' | translate }}</h1>
+    </div>
+
+    <form class="pin-page__form" (submit)="usePassphrase($event)">
+      @if (lock.canAskSystem()) {
+        <button type="button" class="primary-btn" [disabled]="busy" (click)="askSystem()">{{ 'lock.unlock' | translate }}</button>
+      }
+      <div class="form-field">
+        <label class="form-field__label" for="lock-passphrase">{{ 'pin_unlock.placeholder' | translate }}</label>
+        <input id="lock-passphrase" class="form-field__input" type="password" autocomplete="current-password"
+               [value]="passphrase" (input)="passphrase = $any($event.target).value"
+               [attr.aria-invalid]="error ? 'true' : null" [attr.aria-describedby]="error ? 'lock-error' : null" />
+      </div>
+      @if (error) {
+        <p class="form-error" id="lock-error" role="alert">{{ error }}</p>
+      }
+      <button type="submit" [class]="lock.canAskSystem() ? 'text-btn' : 'primary-btn'" [disabled]="busy || !passphrase">{{ 'lock.with_passphrase' | translate }}</button>
+      <button type="button" class="text-btn" [disabled]="busy" (click)="signOut()">{{ 'menu.logout' | translate }}</button>
+    </form>
+  </div>
+</ion-content>
