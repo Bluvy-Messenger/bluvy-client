@@ -2,7 +2,7 @@ import { Injectable, Injector, NgZone, computed, inject, signal } from '@angular
 import { BiometricAuth } from '@aparajita/capacitor-biometric-auth';
 import { Capacitor } from '@capacitor/core';
 import { isTauri } from '@tauri-apps/api/core';
-import { authenticate, checkStatus } from '@tauri-apps/plugin-biometric';
+import { authenticate } from '@tauri-apps/plugin-biometric';
 import { platform } from '@tauri-apps/plugin-os';
 import { SyncService } from '../sync/sync.service';
 import { createLocalKey, verifyLocalKey, type LocalKey } from './local-key';
@@ -46,7 +46,8 @@ export class AppLockService {
         const { isAvailable, deviceIsSecure } = await BiometricAuth.checkBiometry();
         return isAvailable || deviceIsSecure;
       }
-      if (this.isTauriPhone()) return (await checkStatus()).isAvailable;
+      // Its plugin only tells about fingerprints and faces, but accepts the phone's own code too.
+      if (this.isTauriPhone()) return true;
       return 'PublicKeyCredential' in window;
     } catch (err) {
       console.warn('[AppLock] the system does not say whether it can recognise someone:', err);
