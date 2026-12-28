@@ -1,6 +1,8 @@
 import { Injectable } from '@angular/core';
 import { Subject, Observable } from 'rxjs';
 import { Capacitor } from '@capacitor/core';
+import { isTauri } from '@tauri-apps/api/core';
+import { TauriMessageStore } from './cache/tauri-message-store';
 import type { IKeyStore, IMessageStore, EncryptedCacheRecord } from './cache/message-cache.types';
 import { WebKeyStore }        from './cache/web-key-store';
 import { WebMessageStore }    from './cache/web-message-store';
@@ -49,6 +51,9 @@ export class MessageCacheService {
       if (Capacitor.isNativePlatform()) {
         this.keyStore = new NativeKeyStore(); // Android Keystore / iOS Keychain
         this.msgStore = new NativeMessageStore(sanitizedDid);
+      } else if (isTauri()) {
+        this.keyStore = new NativeKeyStore(); // Credential Manager / Secret Service / Android Keystore
+        this.msgStore = new TauriMessageStore(sanitizedDid);
       } else {
         this.keyStore = new WebKeyStore(sanitizedDid);    // WebCrypto + IndexedDB
         this.msgStore = new WebMessageStore(sanitizedDid);
@@ -100,6 +105,11 @@ export class MessageCacheService {
         throw err; // the messages may still be there
       }
     } else {
+      if (isTauri()) {
+        await TauriMessageStore.erase(sanitizedDid);
+        await nativeSecureStorage.nativeRemoveStartingWith(`cache:${userDid}:`);
+      }
+      // The Tauri app has it too: the outbox keeps its key there.
       const dbName = `skychat-message-cache-${sanitizedDid}`;
       await deleteDatabase(dbName);
     }

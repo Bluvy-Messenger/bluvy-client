@@ -1,0 +1,9 @@
+{
+  "productName": "Bluvy E2E",
+  "identifier": "app.bluvy.messenger.e2e",
+  "plugins": {
+    "deep-link": {
+      "desktop": { "schemes": ["bluvy-e2e"] }
+    }
+  }
+}

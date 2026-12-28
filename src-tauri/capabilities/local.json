@@ -1,0 +1,12 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "local",
+  "description": "The Symfony server of this computer, in the builds made with tauri.local.conf.json",
+  "windows": ["main"],
+  "permissions": [
+    {
+      "identifier": "http:default",
+      "allow": [{ "url": "http://127.0.0.1:8018/*" }]
+    }
+  ]
+}

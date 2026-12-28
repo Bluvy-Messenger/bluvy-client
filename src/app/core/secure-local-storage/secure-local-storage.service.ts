@@ -1,12 +1,13 @@
 import { Injectable } from '@angular/core';
 import { Capacitor } from '@capacitor/core';
+import { isTauri } from '@tauri-apps/api/core';
 import type { SecureLocalStorage, StoredMbk } from './secure-local-storage.interface';
 import { NativeSecureLocalStorage } from './native-secure-local-storage';
 import { WebSecureLocalStorage } from './web-secure-local-storage';
 
 @Injectable({ providedIn: 'root' })
 export class SecureLocalStorageService implements SecureLocalStorage {
-  private readonly impl: SecureLocalStorage = Capacitor.isNativePlatform()
+  private readonly impl: SecureLocalStorage = Capacitor.isNativePlatform() || isTauri()
     ? new NativeSecureLocalStorage()
     : new WebSecureLocalStorage();
 

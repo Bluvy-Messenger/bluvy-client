@@ -135,6 +135,7 @@ export class SocketService {
           nextTicket().then(ticket => send({ ticket }), () => send({}));
         },
         transports:           ['websocket', 'polling'],
+        tryAllTransports:     true, // else polling is never tried where WebSocket is refused
         reconnectionDelayMax: 30_000,
       }),
     );

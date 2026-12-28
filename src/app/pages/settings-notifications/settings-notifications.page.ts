@@ -7,6 +7,7 @@ import { NotificationService } from '../../core/notification/notification.servic
 import { PushNotificationService } from '../../core/notification/push-notification.service';
 import { ROUTES } from '../../core/routes';
 import { Capacitor } from '@capacitor/core';
+import { isTauri } from '@tauri-apps/api/core';
 
 @Component({
   selector: 'app-settings-notifications',
@@ -20,13 +21,13 @@ export class SettingsNotificationsPage {
   private notifySvc = inject(NotificationService);
   private pushSvc   = inject(PushNotificationService);
 
-  readonly isNative = Capacitor.isNativePlatform();
+  readonly isNative = Capacitor.isNativePlatform() || isTauri();
 
   readonly inAppEnabled = signal<boolean>(this.notifySvc.isInAppEnabled());
   readonly pushEnabled  = signal<boolean>(this.pushSvc.isPushEnabled());
 
   goBack(): void {
-    void this.router.navigate([ROUTES.settings]);
+    void this.router.navigate([ROUTES.menu]);
   }
 
   toggleInApp(event: any): void {

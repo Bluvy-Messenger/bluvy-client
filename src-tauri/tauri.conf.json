@@ -1,0 +1,43 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Bluvy Messenger",
+  "version": "0.1.0",
+  "identifier": "app.bluvy.messenger",
+  "build": {
+    "beforeDevCommand": "npx ng serve",
+    "devUrl": "http://localhost:4200",
+    "beforeBuildCommand": "npx ng build",
+    "frontendDist": "../www"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "create": false,
+        "title": "Bluvy Messenger",
+        "width": 1100,
+        "height": 760,
+        "minWidth": 360,
+        "minHeight": 500,
+        "visible": false
+      }
+    ],
+    "security": {
+      "capabilities": ["default"]
+    }
+  },
+  "plugins": {
+    "deep-link": {
+      "desktop": { "schemes": ["bluvy"] },
+      "mobile": [{ "scheme": ["bluvy"], "host": "app", "appLink": false }]
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis", "deb", "appimage"],
+    "category": "SocialNetworking",
+    "publisher": "Thomasfds Apps",
+    "linux": { "deb": { "recommends": ["gnome-keyring"] } },
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"]
+  }
+}

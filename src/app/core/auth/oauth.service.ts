@@ -1,5 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { Capacitor } from '@capacitor/core';
+import { isTauri } from '@tauri-apps/api/core';
+import { openUrl } from '@tauri-apps/plugin-opener';
 import { Browser } from '@capacitor/browser';
 import { Preferences } from '@capacitor/preferences';
 import { environment } from '../../../environments/environment';
@@ -27,10 +29,12 @@ export class OAuthService {
     // Not in memory only: Android may kill the app while the browser is open.
     await Preferences.set({ key: VERIFIER_KEY, value: verifier });
     const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
-    const query = new URLSearchParams({ challenge: base64url(new Uint8Array(digest)), ...(handle ? { handle } : {}) });
+    const query = new URLSearchParams({ challenge: base64url(new Uint8Array(digest)), ...(handle ? { handle } : {}), ...(isTauri() ? { client: 'tauri' } : {}) });
     const url = `${environment.webUrl}/oauth/app?${query}`;
 
-    if (Capacitor.isNativePlatform()) {
+    if (isTauri()) {
+      await openUrl(url);
+    } else if (Capacitor.isNativePlatform()) {
       await Browser.open({ url });
     } else {
       window.location.assign(url);

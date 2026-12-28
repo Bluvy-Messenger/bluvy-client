@@ -7,6 +7,8 @@ import {
   HttpErrorResponse,
 } from '@angular/common/http';
 import { Capacitor, CapacitorHttp } from '@capacitor/core';
+import { isTauri } from '@tauri-apps/api/core';
+import { fetch as tauriFetch } from '@tauri-apps/plugin-http';
 import { Subject, firstValueFrom, timeout } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { TokenRepository } from './token.repository';
@@ -55,7 +57,9 @@ export class ApiClientService {
   // a Bearer token, so binary resources behind authenticate must go through here.
   async getBlob(path: string, options?: ApiHttpOptions): Promise<Blob> {
     const url = this.buildUrl(path);
-    return this.withSession(options, headers => Capacitor.isNativePlatform()
+    return this.withSession(options, headers => isTauri()
+      ? this.sendTauri('GET', url, undefined, headers, options?.params).then(response => response.blob())
+      : Capacitor.isNativePlatform()
       ? this.sendNativeBlob(url, headers, options?.params)
       : this.sendWebBlob(url, headers, options?.params));
   }
@@ -114,7 +118,8 @@ export class ApiClientService {
 
   private buildUrl(path: string): string {
     if (path.startsWith('http://') || path.startsWith('https://')) return path;
-    return `${environment.apiUrl}${path}`;
+    // The Tauri app asks from Rust, which has no page address to complete a path with.
+    return `${environment.apiUrl || (isTauri() ? environment.webUrl : '')}${path}`;
   }
 
   private async buildHeaders(options?: ApiHttpOptions): Promise<Record<string, string>> {
@@ -133,6 +138,7 @@ export class ApiClientService {
     headers: Record<string, string>,
     params?: Record<string, string>,
   ): Promise<T> {
+    if (isTauri()) return this.sendTauri(method, url, body, headers, params).then(ApiClientService.parsed) as Promise<T>;
     return Capacitor.isNativePlatform()
       ? this.sendNative<T>(method, url, body, headers, params)
       : this.sendWeb<T>(method, url, body, headers, params);
@@ -188,6 +194,37 @@ export class ApiClientService {
       throw new HttpErrorResponse({ url, status: response.status, error: response.data });
     }
     return response.data as T;
+  }
+
+  /** Asked from Rust: no other origin to allow on the server. */
+  private async sendTauri(
+    method:  string,
+    url:     string,
+    body:    unknown,
+    headers: Record<string, string>,
+    params?: Record<string, string>,
+  ): Promise<Response> {
+    const query = params ? `${url.includes('?') ? '&' : '?'}${new URLSearchParams(params)}` : '';
+    const response = await tauriFetch(url + query, {
+      method,
+      headers: body !== undefined ? { 'Content-Type': 'application/json', ...headers } : headers,
+      body:    body !== undefined ? JSON.stringify(body) : undefined,
+      signal:  AbortSignal.timeout(15_000),
+    });
+    if (!response.ok) {
+      throw new HttpErrorResponse({ url, status: response.status, error: await ApiClientService.parsed(response) });
+    }
+    return response;
+  }
+
+  /** The answer's JSON, null without one, or its text. */
+  private static async parsed(response: Response): Promise<unknown> {
+    const text = await response.text();
+    try {
+      return text ? JSON.parse(text) : null;
+    } catch {
+      return text;
+    }
   }
 
   private sendWebBlob(

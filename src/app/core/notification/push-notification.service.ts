@@ -1,6 +1,8 @@
 import { Injectable, Injector, inject, isDevMode } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Capacitor } from '@capacitor/core';
+import { isTauri } from '@tauri-apps/api/core';
+import { isPermissionGranted, requestPermission } from '@tauri-apps/plugin-notification';
 import { PushNotifications } from '@capacitor/push-notifications';
 import { NavController } from '@ionic/angular/standalone';
 import { ApiClientService } from '../infrastructure/api-client.service';
@@ -134,6 +136,7 @@ export class PushNotificationService {
     return (
       !isDevMode() &&
       !Capacitor.isNativePlatform() &&
+      !isTauri() && // told by NotificationService while the app runs
       typeof window !== 'undefined' &&
       'serviceWorker' in navigator &&
       'PushManager' in window &&
@@ -213,9 +216,10 @@ export class PushNotificationService {
       }
     }
 
-    if (!this.isWebPushSupported()) return false;
+    if (!isTauri() && !this.isWebPushSupported()) return false;
     if (!this.isPushEnabled()) return false;
     if (localStorage.getItem('push_permission_prompted') === 'true') return false;
+    if (isTauri()) return !await isPermissionGranted();
     return Notification.permission === 'default';
   }
 
@@ -225,6 +229,8 @@ export class PushNotificationService {
    */
   async requestPermissionsFromUser(): Promise<boolean> {
     localStorage.setItem('push_permission_prompted', 'true');
+
+    if (isTauri()) return await requestPermission() === 'granted';
 
     if (Capacitor.isNativePlatform()) {
       try {

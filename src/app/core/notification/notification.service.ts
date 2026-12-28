@@ -1,5 +1,7 @@
 import { Injectable, Injector, inject, signal, NgZone } from '@angular/core';
 import { Router, NavigationEnd } from '@angular/router';
+import { isTauri } from '@tauri-apps/api/core';
+import { sendNotification } from '@tauri-apps/plugin-notification';
 import { ToastController, NavController } from '@ionic/angular/standalone';
 import { filter, firstValueFrom } from 'rxjs';
 import { MessageExchangeService } from '../conversation/message-exchange.service';
@@ -10,6 +12,7 @@ import { ContactsService } from '../contact/contacts.service';
 import { MessageCacheService, CachedMessage } from '../conversation/message-cache.service';
 import { MlsCoordinatorBase } from '../mls/coordinator/mls-coordinator.base';
 import { TranslateService } from '@ngx-translate/core';
+import { PushNotificationService } from './push-notification.service';
 import { ROUTES } from '../routes';
 
 @Injectable({ providedIn: 'root' })
@@ -76,15 +79,19 @@ export class NotificationService {
     }
 
     // Only display in-app toast if the user is NOT actively looking at this conversation AND in-app notifications are enabled
-    if (this.activeConversationId() !== msg.conversationId && this.isInAppEnabled()) {
+    // In the Tauri app, the system tells what comes while its window is hidden or behind others.
+    const unseen = isTauri() && !document.hasFocus();
+    if (unseen ? this.injector.get(PushNotificationService).isPushEnabled() : this.activeConversationId() !== msg.conversationId && this.isInAppEnabled()) {
       const conversation = await firstValueFrom(this.conversationsSvc.getConversationById(msg.conversationId)).catch(() => null);
       if (conversation?.muted) return;
-      await this.showInAppToast(msg, decryptedText);
+      const sender = await this.senderOf(msg);
+      // Not the message: the system may keep it, or show it on a locked screen.
+      if (unseen) sendNotification({ title: sender.displayName, body: this.translationSvc.instant('notifications.new_message') });
+      else this.showInAppToast(msg, decryptedText, sender);
     }
   }
 
-  private async showInAppToast(msg: MessageNewPayload, text: string): Promise<void> {
-    // Resolve sender profile details
+  private async senderOf(msg: MessageNewPayload): Promise<{ displayName: string; avatarUrl: string }> {
     let displayName = msg.senderDid.substring(0, 12);
     let avatarUrl = 'assets/default-avatar.png';
 
@@ -112,7 +119,10 @@ export class NotificationService {
         // ignore
       }
     }
+    return { displayName, avatarUrl };
+  }
 
+  private showInAppToast(msg: MessageNewPayload, text: string, { displayName, avatarUrl }: { displayName: string; avatarUrl: string }): void {
     // Set state signals inside Angular zone to trigger change detection
     this.zone.run(() => {
       this.toastTitle.set(displayName);

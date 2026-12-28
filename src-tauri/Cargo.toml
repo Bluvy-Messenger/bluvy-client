@@ -1,0 +1,44 @@
+[package]
+name = "bluvy"
+version = "0.1.0"
+description = "Bluvy Messenger"
+edition = "2021"
+rust-version = "1.96"
+resolver = "3"
+
+[lib]
+name = "bluvy_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.8", features = [] }
+
+[dependencies]
+keyring-core = "1"
+serde_json = "1"
+tauri = { version = "2.13", features = ["tray-icon"] }
+tauri-plugin-deep-link = "2.6"
+tauri-plugin-http = "2.10"
+tauri-plugin-notification = "2.8"
+tauri-plugin-opener = "2.7"
+tauri-plugin-os = "2.4"
+tauri-plugin-sql = { version = "2.7", features = ["sqlite"] }
+
+[target.'cfg(any(windows, target_os = "linux"))'.dependencies]
+tauri-plugin-autostart = "2.7"
+tauri-plugin-single-instance = { version = "2.5", features = ["deep-link"] }
+tauri-plugin-window-state = "2.5"
+
+[target.'cfg(windows)'.dependencies]
+windows-native-keyring-store = "1"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus-secret-service-keyring-store = { version = "2", features = ["crypto-rust"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+android-native-keyring-store = "2"
+
+[profile.release]
+codegen-units = 1
+lto = true
+strip = true

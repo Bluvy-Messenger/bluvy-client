@@ -1,6 +1,8 @@
 import { Injectable } from '@angular/core';
 import { Preferences } from '@capacitor/preferences';
 import { Capacitor } from '@capacitor/core';
+import { isTauri } from '@tauri-apps/api/core';
+import { hostname, platform as system } from '@tauri-apps/plugin-os';
 import { Device } from '@capacitor/device';
 
 import type { StoredDeviceIdentity } from './device.types';
@@ -88,6 +90,7 @@ export class DeviceIdentityRepository {
   }
 
   async getDeviceMetadata(): Promise<{ name: string; platform: string }> {
+    if (isTauri()) return { name: await hostname().catch(() => null) || 'Bluvy', platform: system() };
     const platform = Capacitor.getPlatform();
 
     if (platform !== 'web') {

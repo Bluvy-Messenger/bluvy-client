@@ -30,7 +30,7 @@
     Only the app's own scripts run. Inline styles: Angular and Ionic. Pictures and players can come from any site.
     On a phone our server is asked through Capacitor.Http, outside this policy; localhost and 127.0.0.1 are for development.
   -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' https: data: blob:; frame-src https:; connect-src 'self' https://messenger.bluvy.app https://bluvy.app wss://bluvy.app https://public.api.bsky.app https://photon.komoot.io http://localhost:* ws://localhost:* http://127.0.0.1:* ws://127.0.0.1:*; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'"/>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' https: data: blob:; frame-src https:; connect-src 'self' ipc: http://ipc.localhost https://messenger.bluvy.app https://bluvy.app wss://bluvy.app https://public.api.bsky.app https://photon.komoot.io http://localhost:* ws://localhost:* http://127.0.0.1:* ws://127.0.0.1:*; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'"/>
 
   <!-- add to homescreen for ios -->
   <meta name="mobile-web-app-capable" content="yes"/>

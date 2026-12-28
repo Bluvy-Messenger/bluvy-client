@@ -2,6 +2,8 @@ import { Injectable, inject, NgZone } from '@angular/core';
 import { Router } from '@angular/router';
 import { App } from '@capacitor/app';
 import { Browser } from '@capacitor/browser';
+import { isTauri } from '@tauri-apps/api/core';
+import { getCurrent, onOpenUrl } from '@tauri-apps/plugin-deep-link';
 import { firstValueFrom } from 'rxjs';
 import { ConversationsService } from '../conversation/conversations.service';
 import { AuthService } from './auth.service';
@@ -88,38 +90,56 @@ export class NavigationRedirectService {
   }
 
   private setupNativeLinkListener(): void {
-    void App.addListener('appUrlOpen', ({ url }) => {
-      try {
-        const parsedUrl = new URL(url);
-        if (parsedUrl.pathname === ROUTES.signInCallback) {
-          void Browser.close().catch(() => {});
-          void this.ngZone.run(() => this.router.navigate([ROUTES.signInCallback], { queryParams: { code: parsedUrl.searchParams.get('code') } }));
-          return;
-        }
+    if (isTauri()) {
+      void this.listenToTauriLinks();
+      return;
+    }
+    void App.addListener('appUrlOpen', ({ url }) => this.openLink(url));
+  }
 
-        // An invite link will contain the target DID in the hash (e.g., #did:plc:...)
-        const hash = parsedUrl.hash;
-        if (!hash) return;
+  /** bluvy://app/ then the same path as on the site. */
+  private async listenToTauriLinks(): Promise<void> {
+    const openOnce = (url: string): void => {
+      sessionStorage.setItem('tauri.last_link', url);
+      this.openLink(url);
+    };
+    await onOpenUrl(urls => urls.forEach(openOnce));
+    // The one that started the app. The last one is given again each time the page is loaded.
+    const [last] = await getCurrent() ?? [];
+    if (last && last !== sessionStorage.getItem('tauri.last_link')) openOnce(last);
+  }
 
-        const match = hash.match(/^#(did:[a-z0-9\.\-:]+)(?:\+(did:[a-z0-9\.\-:]+))?$/i);
-        if (match) {
-          const targetDid = match[1]!;
-          const viewerDid = match[2] || null;
-
-          sessionStorage.setItem('bluvy_invite_context', JSON.stringify({ targetDid, viewerDid }));
-
-          this.ngZone.run(async () => {
-            if (this.authSvc.isAuthenticated()) {
-              const user = this.authSvc.currentUser();
-              if (user) {
-                await this.processPendingInvite(user.did);
-              }
-            }
-          });
-        }
-      } catch (err) {
-        console.error('[NavigationRedirectService] appUrlOpen error:', err);
+  private openLink(url: string): void {
+    try {
+      const parsedUrl = new URL(url);
+      if (parsedUrl.pathname === ROUTES.signInCallback) {
+        void Browser.close().catch(() => {});
+        void this.ngZone.run(() => this.router.navigate([ROUTES.signInCallback], { queryParams: { code: parsedUrl.searchParams.get('code') } }));
+        return;
       }
-    });
+
+      // An invite link will contain the target DID in the hash (e.g., #did:plc:...)
+      const hash = parsedUrl.hash;
+      if (!hash) return;
+
+      const match = hash.match(/^#(did:[a-z0-9\.\-:]+)(?:\+(did:[a-z0-9\.\-:]+))?$/i);
+      if (match) {
+        const targetDid = match[1]!;
+        const viewerDid = match[2] || null;
+
+        sessionStorage.setItem('bluvy_invite_context', JSON.stringify({ targetDid, viewerDid }));
+
+        this.ngZone.run(async () => {
+          if (this.authSvc.isAuthenticated()) {
+            const user = this.authSvc.currentUser();
+            if (user) {
+              await this.processPendingInvite(user.did);
+            }
+          }
+        });
+      }
+    } catch (err) {
+      console.error('[NavigationRedirectService] appUrlOpen error:', err);
+    }
   }
 }

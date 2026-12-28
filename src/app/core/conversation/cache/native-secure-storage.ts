@@ -1,10 +1,16 @@
 import { SecureStorage } from '@aparajita/capacitor-secure-storage';
+import { invoke, isTauri } from '@tauri-apps/api/core';
 
 const KEY_PREFIX = 'skychat_';
 
 // Set once per app lifetime. Module-level flag survives across calls
 // within the same JS context.
 let prefixReady = false;
+
+/** Names of what the Tauri app keeps in the system's key store, which cannot be asked for them. */
+const TAURI_NAMES = 'tauri.secrets';
+const tauriNames = (): string[] => JSON.parse(localStorage.getItem(TAURI_NAMES) ?? '[]') as string[];
+const keepTauriNames = (names: string[]): void => localStorage.setItem(TAURI_NAMES, JSON.stringify(names));
 
 async function ensurePrefix(): Promise<void> {
   if (prefixReady) return;
@@ -27,22 +33,34 @@ async function ensurePrefix(): Promise<void> {
 // individually-exported functions regardless of bundler.
 export const nativeSecureStorage = {
   async nativeSetBytes(key: string, bytes: Uint8Array): Promise<void> {
+    if (isTauri()) {
+      keepTauriNames([...new Set([...tauriNames(), key])]);
+      return invoke('secret_set', { key, value: bytesToBase64(bytes) });
+    }
     await ensurePrefix();
     await SecureStorage.set(key, bytesToBase64(bytes));
   },
 
   async nativeGetBytes(key: string): Promise<Uint8Array<ArrayBuffer> | null> {
-    await ensurePrefix();
-    const stored = await SecureStorage.get(key, false) as string | null;
+    if (!isTauri()) await ensurePrefix();
+    const stored = isTauri() ? await invoke<string | null>('secret_get', { key }) : await SecureStorage.get(key, false) as string | null;
     return stored ? base64ToBytes(stored) : null;
   },
 
   async nativeRemoveItem(key: string): Promise<void> {
+    if (isTauri()) {
+      await invoke('secret_remove', { key });
+      return keepTauriNames(tauriNames().filter(name => name !== key));
+    }
     await ensurePrefix();
     await SecureStorage.remove(key);
   },
 
   async nativeRemoveStartingWith(start: string): Promise<void> {
+    if (isTauri()) {
+      for (const key of tauriNames()) if (key.startsWith(start)) await this.nativeRemoveItem(key);
+      return;
+    }
     await ensurePrefix();
     for (const key of await SecureStorage.keys()) if (key.startsWith(start)) await SecureStorage.remove(key);
   },
