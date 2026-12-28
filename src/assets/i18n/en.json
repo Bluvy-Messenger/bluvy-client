@@ -100,6 +100,7 @@
   "landing.how.step3.title": "3. Absolute Encryption",
   "landing.how.step3.desc": "Your private conversations travel fully encrypted end-to-end. Even if the server is compromised, no one can read them.",
   "login.subtitle": "Private messaging based on Bluesky",
+  "login.code": "Type this code on the page that opens in your browser. Do not give it to anyone.",
   "login.submit": "Sign in",
   "login.or": "or",
   "login.create": "Create a Bluesky account",
