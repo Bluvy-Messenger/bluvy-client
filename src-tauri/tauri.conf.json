@@ -29,7 +29,7 @@
   "plugins": {
     "deep-link": {
       "desktop": { "schemes": ["bluvy"] },
-      "mobile": [{ "scheme": ["https"], "host": "messenger.bluvy.app", "path": ["/oauth/android/callback"], "pathPrefix": ["/message"], "appLink": true }]
+      "mobile": [{ "scheme": ["https"], "host": "messenger.bluvy.app", "path": ["/oauth/app/callback"], "pathPrefix": ["/message"], "appLink": true }]
     }
   },
   "bundle": {

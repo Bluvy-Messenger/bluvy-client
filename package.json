@@ -5,6 +5,8 @@
   "homepage": "https://apps.thomasfds.fr/",
   "scripts": {
     "tauri": "tauri",
+    "tauri:android": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/tauri-android.ps1",
+    "tauri:windows": "tauri build --debug --no-bundle --config src-tauri/tauri.local.conf.json && start \"\" src-tauri\\target\\debug\\bluvy.exe",
     "ng": "ng",
     "start": "ng serve --host 0.0.0.0",
     "serve": "ionic serve --host 0.0.0.0",

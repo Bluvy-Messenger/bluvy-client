@@ -112,7 +112,7 @@ export class NavigationRedirectService {
   private openLink(url: string): void {
     try {
       const parsedUrl = new URL(url);
-      if (parsedUrl.pathname === ROUTES.signInCallback || parsedUrl.pathname === '/oauth/android/callback') {
+      if (parsedUrl.pathname === ROUTES.signInCallback) {
         void Browser.close().catch(() => {});
         void this.ngZone.run(() => this.router.navigate([ROUTES.signInCallback], { queryParams: { code: parsedUrl.searchParams.get('code') } }));
         return;

@@ -1,4 +1,3 @@
-import java.util.Properties
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -7,23 +6,20 @@ plugins {
     id("rust")
 }
 
-val tauriProperties = Properties().apply {
-    val propFile = file("tauri.properties")
-    if (propFile.exists()) {
-        propFile.inputStream().use { load(it) }
-    }
-}
+// The version of the Ionic app, which this one replaces: four numbers, which tauri.conf.json refuses.
+val ionicBuild = providers.fileContents(layout.projectDirectory.file("../../../../android/app/build.gradle")).asText.get()
+fun published(line: String): String = Regex(line).find(ionicBuild)!!.groupValues[1]
 
 android {
     compileSdk = 37
-    namespace = "app.bluvy.messenger"
+    namespace = "bluvy.application.official"
     defaultConfig {
         manifestPlaceholders["usesCleartextTraffic"] = "false"
-        applicationId = "app.bluvy.messenger"
+        applicationId = "bluvy.application.official"
         minSdk = 24
         targetSdk = 37
-        versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
-        versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
+        versionCode = published("versionCode (\\d+)").toInt()
+        versionName = published("versionName \"(.+)\"")
     }
     buildTypes {
         getByName("debug") {

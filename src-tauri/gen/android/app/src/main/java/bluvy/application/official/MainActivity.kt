@@ -1,4 +1,4 @@
-package app.bluvy.messenger
+package bluvy.application.official
 
 import android.os.Bundle
 import androidx.activity.enableEdgeToEdge

@@ -32,7 +32,7 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" />
                 <data android:host="messenger.bluvy.app" />
-                <data android:path="/oauth/android/callback" />
+                <data android:path="/oauth/app/callback" />
                 
                 <data android:pathPrefix="/message" />
                 
