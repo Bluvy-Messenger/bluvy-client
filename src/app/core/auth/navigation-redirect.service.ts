@@ -97,7 +97,7 @@ export class NavigationRedirectService {
     void App.addListener('appUrlOpen', ({ url }) => this.openLink(url));
   }
 
-  /** bluvy://app/ then the same path as on the site. */
+  /** bluvy://app/ then the same path as on the site, or on Android the site's own address. */
   private async listenToTauriLinks(): Promise<void> {
     const openOnce = (url: string): void => {
       sessionStorage.setItem('tauri.last_link', url);
@@ -112,7 +112,7 @@ export class NavigationRedirectService {
   private openLink(url: string): void {
     try {
       const parsedUrl = new URL(url);
-      if (parsedUrl.pathname === ROUTES.signInCallback) {
+      if (parsedUrl.pathname === ROUTES.signInCallback || parsedUrl.pathname === '/oauth/android/callback') {
         void Browser.close().catch(() => {});
         void this.ngZone.run(() => this.router.navigate([ROUTES.signInCallback], { queryParams: { code: parsedUrl.searchParams.get('code') } }));
         return;

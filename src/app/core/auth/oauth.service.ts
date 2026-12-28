@@ -4,6 +4,7 @@ import { TranslateService } from '@ngx-translate/core';
 import { Capacitor } from '@capacitor/core';
 import { isTauri } from '@tauri-apps/api/core';
 import { openUrl } from '@tauri-apps/plugin-opener';
+import { platform } from '@tauri-apps/plugin-os';
 import { Browser } from '@capacitor/browser';
 import { Preferences } from '@capacitor/preferences';
 import { environment } from '../../../environments/environment';
@@ -27,7 +28,8 @@ export async function confirmationCode(challenge: string): Promise<string> {
  * an App Link with a code that is good once, and only with the secret kept
  * here (PKCE): another app that caught the link could not use it. The Tauri
  * app's link can be opened by any app, which could also start a sign-in of its
- * own: the site asks for the code shown here.
+ * own: the site asks for the code shown here. Not on Android with the real
+ * site, whose https link opens only the app signed with our key.
  */
 @Injectable({ providedIn: 'root' })
 export class OAuthService {
@@ -42,12 +44,13 @@ export class OAuthService {
     // Not in memory only: Android may kill the app while the browser is open.
     await Preferences.set({ key: VERIFIER_KEY, value: verifier });
     const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
+    const isVerified = isTauri() && platform() === 'android' && environment.webUrl.startsWith('https:');
     const challenge = base64url(new Uint8Array(digest));
-    const query = new URLSearchParams({ challenge, ...(handle ? { handle } : {}), ...(isTauri() ? { client: 'tauri' } : {}) });
+    const query = new URLSearchParams({ challenge, ...(handle ? { handle } : {}), ...(isTauri() ? { client: isVerified ? 'android' : 'tauri' } : {}) });
     const url = `${environment.webUrl}/oauth/app?${query}`;
 
     if (isTauri()) {
-      await this.showCode(await confirmationCode(challenge));
+      if (!isVerified) await this.showCode(await confirmationCode(challenge));
       await openUrl(url);
     } else if (Capacitor.isNativePlatform()) {
       await Browser.open({ url });

@@ -1,8 +1,12 @@
 {
-  "productName": "Bluvy Local",
   "identifier": "app.bluvy.messenger.local",
   "build": {
     "beforeBuildCommand": "npx ng build --configuration development"
+  },
+  "plugins": {
+    "deep-link": {
+      "mobile": [{ "scheme": ["bluvy"], "host": "app", "appLink": false }]
+    }
   },
   "app": {
     "security": {
