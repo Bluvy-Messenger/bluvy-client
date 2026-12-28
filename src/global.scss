@@ -47,10 +47,10 @@ ion-header {
 
 ion-toolbar {
   --background: var(--color-surface);
-  --border-color: transparent;
-  --border-width: 0;
+  --border-color: var(--color-border);
+  --border-width: 0 0 1px;
   --color: var(--color-text-primary);
-  --min-height: 52px;
+  --min-height: 60px;
 }
 
 ion-toolbar.toolbar--search {
@@ -139,8 +139,8 @@ body {
 
 ion-title {
   font-family: var(--font-sans);
-  font-size: var(--text-md);
-  font-weight: var(--weight-semibold);
+  font-size: 17px;
+  font-weight: var(--weight-bold);
   color: var(--color-text-primary);
   padding-inline-start: var(--space-4);
   text-align: left;
@@ -352,3 +352,116 @@ ion-checkbox {
 }
 
 
+
+/* ── Settings pages, menu and other pages with a title bar ─────────── */
+
+// Written once here: they were copied in every page.
+.ss-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: calc(60px + var(--safe-area-top));
+  padding: calc(var(--space-2) + var(--safe-area-top)) var(--space-4) var(--space-2);
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
+
+  h1 {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    overflow: hidden;
+    font-family: var(--font-sans);
+    font-size: 17px;
+    font-weight: var(--weight-bold);
+    color: var(--color-text-primary);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+.ss-back {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin-left: calc(var(--space-2) * -1);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: none;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+
+  ion-icon { font-size: 24px; }
+  &:hover { background: var(--color-interactive-hover); }
+
+  // What it goes back to is already in the list column.
+  @media (min-width: 768px) {
+    &--list { display: none; }
+  }
+}
+
+.ss-content {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto;
+  padding: var(--space-3) var(--space-2) var(--space-8);
+}
+
+.ss-section { margin-bottom: var(--space-4); }
+
+.ss-section-title {
+  margin: var(--space-3) 0 var(--space-1);
+  padding: 0 var(--space-2);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  color: var(--color-text-secondary);
+}
+
+.ss-block {
+  display: flex;
+  flex-direction: column;
+}
+
+.settings-row,
+.settings-row-static {
+  display: flex;
+  box-sizing: border-box;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: 44px;
+  padding: var(--space-2);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  color: var(--color-text-primary);
+  text-align: left;
+  text-decoration: none;
+}
+
+.settings-row {
+  cursor: pointer;
+
+  &:hover { background: var(--color-interactive-hover); }
+  &:active { background: var(--color-interactive-active); }
+  &:disabled { opacity: 0.5; cursor: default; }
+  &:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+
+  &--selected, &--selected:hover { background: var(--color-interactive-selected); }
+
+  &__icon { flex: none; font-size: 24px; color: var(--color-text-secondary); }
+  &__label { flex: 1; min-width: 0; }
+  &__body { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+  &__sub { overflow: hidden; font-size: var(--text-sm); color: var(--color-text-secondary); text-overflow: ellipsis; }
+  &__chevron { flex: none; font-size: 18px; color: var(--color-text-secondary); }
+
+  &--danger, &--danger &__icon { color: var(--color-danger); }
+}

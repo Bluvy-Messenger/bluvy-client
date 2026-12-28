@@ -16,7 +16,7 @@ export class SettingsPrivacyPage {
   private router = inject(Router);
 
   goBack(): void {
-    void this.router.navigate([ROUTES.settings]);
+    void this.router.navigate([ROUTES.menu]);
   }
 
   openEmbeds(): void {

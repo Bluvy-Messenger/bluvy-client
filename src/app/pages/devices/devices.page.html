@@ -1,5 +1,5 @@
 <div class="ss-header">
-  <button class="ss-back" (click)="goBack()" [attr.aria-label]="'common.back' | translate">
+  <button class="ss-back ss-back--list" (click)="goBack()" [attr.aria-label]="'common.back' | translate">
     <ion-icon name="chevron-back-outline"></ion-icon>
   </button>
   <h1>{{ 'devices.title' | translate }}</h1>
@@ -33,7 +33,7 @@
                 }
               </div>
               <div class="device-card__meta">
-                {{ device.platform === 'android' ? 'Android' : device.platform === 'ios' ? 'iOS' : 'Web' }}
+                {{ platformNames[device.platform] ?? 'Web' }}
                 {{ 'devices.last_seen' | translate: { date: formatLastSeen(device.lastSeen) } }}
               </div>
               <div class="device-card__meta device-card__meta--light">

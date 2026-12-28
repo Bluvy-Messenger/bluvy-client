@@ -5,7 +5,7 @@
      (touchmove)="onTouchMove($event)"
      (touchend)="onTouchEnd()"
      [style.transform]="swipeOffset > 0 ? 'translateX(' + swipeOffset + 'px)' : null">
-  @if (!isMine()) {
+  @if (!isMine() && senderName()) {
     <div class="row__avatar">
       @if (showSenderInfo()) {
         <app-avatar [src]="senderAvatarUrl()" [handle]="avatarName() || ''" size="sm"></app-avatar>

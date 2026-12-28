@@ -14,6 +14,8 @@ import { TranslatePipe } from '@ngx-translate/core';
     </div>
   `,
   styles: [`
+    :host { flex: 1; }
+
     .shell__welcome {
       display: flex;
       flex-direction: column;
@@ -38,13 +40,13 @@ import { TranslatePipe } from '@ngx-translate/core';
   `]
 })
 export class WelcomeComponent {
-  @Input() section: 'conversations' | 'contacts' = 'conversations';
+  @Input() section: 'conversations' | 'contacts' | 'menu' = 'conversations';
 
   readonly iconName = computed(() => {
-    return this.section === 'contacts' ? 'people-outline' : 'chatbubble-outline';
+    return ({ conversations: 'chatbubble-outline', contacts: 'people-outline', menu: 'settings-outline' })[this.section];
   });
 
   readonly messageKey = computed(() => {
-    return this.section === 'contacts' ? 'conversations.contacts.welcome' : 'conversations.welcome';
+    return ({ conversations: 'conversations.welcome', contacts: 'conversations.contacts.welcome', menu: 'menu.welcome' })[this.section];
   });
 }

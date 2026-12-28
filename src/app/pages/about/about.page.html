@@ -1,5 +1,5 @@
 <div class="ss-header">
-  <button class="ss-back" (click)="goBack()" [attr.aria-label]="'common.back' | translate">
+  <button class="ss-back ss-back--list" (click)="goBack()" [attr.aria-label]="'common.back' | translate">
     <ion-icon name="chevron-back-outline"></ion-icon>
   </button>
   <h1>{{ 'about.title' | translate }}</h1>
@@ -13,7 +13,7 @@
         <img src="assets/icons/icon-192.webp" alt="Bluvy Messenger" class="about-logo__img" />
       </div>
       <p class="about-name">{{ 'about.app_name' | translate }}</p>
-      <p class="about-version">Version {{ version }}</p>
+      <p class="about-version">Version {{ version }} · {{ 'tabs.beta' | translate }}</p>
       <p class="about-author">{{ 'about.by' | translate }}</p>
     </div>
 

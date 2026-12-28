@@ -83,7 +83,7 @@ export class SyncSettingsPage implements OnInit, OnDestroy {
   }
 
   goBack(): void {
-    void this.router.navigate([ROUTES.security]);
+    void this.router.navigate([ROUTES.menu]);
   }
 
   // ── Change PIN ─────────────────────────────────────────────────────────────

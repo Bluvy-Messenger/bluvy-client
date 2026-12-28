@@ -19,6 +19,7 @@ import { GroupMembersModalComponent } from '../../components/chat/group-members-
 import { MessageBubbleComponent } from '../../components/chat/message-bubble/message-bubble.component';
 import { MessageComposerComponent } from '../../components/chat/message-composer/message-composer.component';
 import { TypingIndicatorComponent } from '../../components/chat/typing-indicator/typing-indicator.component';
+import { BreakpointService } from '../../core/layout/breakpoint.service';
 import { PresenceService } from '../../core/presence/presence.service';
 import { AuthService } from '../../core/auth/auth.service';
 import { ConversationsService } from '../../core/conversation/conversations.service';
@@ -102,6 +103,7 @@ export class ConversationPage implements OnDestroy {
   private peerRecoverySvc = inject(PeerMessageRecoveryService);
 
   readonly presenceSvc = inject(PresenceService);
+  readonly bpSvc       = inject(BreakpointService);
   private i18n         = inject(TranslateService);
 
   conversation:    ConversationListItem | null = null;
@@ -685,6 +687,10 @@ export class ConversationPage implements OnDestroy {
     if (!did || !this.conversation) return undefined;
     const { members, participant } = this.conversation;
     return (members ?? [participant]).find(m => m.did === did);
+  }
+
+  close(): void {
+    void this.router.navigate([ROUTES.conversations]);
   }
 
   senderNameFor(msg: DisplayMessage): string | null {

@@ -1,5 +1,5 @@
 <div class="ss-header">
-  <button class="ss-back" (click)="goBack()" [attr.aria-label]="'common.back' | translate">
+  <button class="ss-back ss-back--list" (click)="goBack()" [attr.aria-label]="'common.back' | translate">
     <ion-icon name="chevron-back-outline"></ion-icon>
   </button>
   <h1>{{ authSvc.currentUser()?.displayName || authSvc.currentUser()?.handle || ('menu.profile' | translate) }}</h1>

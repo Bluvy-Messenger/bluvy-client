@@ -10,7 +10,7 @@ import { addIcons } from 'ionicons';
 import {
   chatbubble, chatbubbleOutline, people, peopleOutline, menu, menuOutline, searchOutline,
   personOutline, personAddOutline, chevronForwardOutline, phonePortraitOutline,
-  shieldCheckmarkOutline, settingsOutline, informationCircleOutline,
+  shieldCheckmark, shieldCheckmarkOutline, settingsOutline, informationCircleOutline,
   logOutOutline, chevronBackOutline, moonOutline, moon, sunnyOutline,
   sunny, contrastOutline, contrast, checkmarkCircleOutline, checkmarkCircle,
   eyeOutline, eyeOffOutline, lockClosedOutline, checkmarkDone,
@@ -25,7 +25,7 @@ import {
   globe, globeOutline, flaskOutline,
   colorPaletteOutline, colorFilterOutline, radioButtonOffOutline,
   ellipsisVerticalOutline, volumeMuteOutline, volumeHighOutline, banOutline,
-  archiveOutline, folderOpenOutline, notificationsOutline, close,
+  archiveOutline, folderOpenOutline, notifications, notificationsOutline, close,
   // embed provider fallback cards
   logoYoutube, logoTiktok, logoTwitch, musicalNotesOutline, filmOutline, imageOutline,
   // native Bluesky post card
@@ -97,7 +97,7 @@ export class AppComponent implements OnInit, OnDestroy {
     addIcons({
       chatbubble, chatbubbleOutline, people, peopleOutline, menu, menuOutline, searchOutline,
       personOutline, personAddOutline, chevronForwardOutline, phonePortraitOutline,
-      shieldCheckmarkOutline, settingsOutline, informationCircleOutline,
+      shieldCheckmark, shieldCheckmarkOutline, settingsOutline, informationCircleOutline,
       logOutOutline, chevronBackOutline, moonOutline, moon, sunnyOutline,
       sunny, contrastOutline, contrast, checkmarkCircleOutline, checkmarkCircle,
       eyeOutline, eyeOffOutline, lockClosedOutline, checkmarkDone,
@@ -109,7 +109,7 @@ export class AppComponent implements OnInit, OnDestroy {
       colorPaletteOutline, colorFilterOutline, radioButtonOffOutline,
       chatbubbleEllipsesOutline, openOutline, reorderThreeOutline, copyOutline,
       ellipsisVerticalOutline, volumeMuteOutline, volumeHighOutline, banOutline,
-      archiveOutline, folderOpenOutline, notificationsOutline, close,
+      archiveOutline, folderOpenOutline, notifications, notificationsOutline, close,
       logoYoutube, logoTiktok, logoTwitch, musicalNotesOutline, filmOutline, imageOutline,
       heart, heartOutline, playCircle, repeat, repeatOutline, cloudOfflineOutline,
       createOutline, closeOutline, closeCircle, alertCircleOutline,

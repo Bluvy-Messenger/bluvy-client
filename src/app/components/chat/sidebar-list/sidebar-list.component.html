@@ -44,6 +44,7 @@
         <ion-text color="danger">{{ error }}</ion-text>
       </div>
     }
+    <!-- Notes to self are turned off for now, see also menu-list.
     @if (!viewingArchived) {
       <div class="conv-pinned-section">
         <button
@@ -71,7 +72,7 @@
           </div>
         </button>
       </div>
-    }
+    } -->
 
     @if (!loading && !error && conversations.length === 0) {
       <div class="empty-state">

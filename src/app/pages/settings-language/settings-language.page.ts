@@ -16,7 +16,7 @@ export class SettingsLanguagePage {
   protected translate = inject(TranslateService);
 
   goBack(): void {
-    void this.router.navigate([ROUTES.settings]);
+    void this.router.navigate([ROUTES.menu]);
   }
 
   setLocale(locale: 'fr' | 'en'): void {

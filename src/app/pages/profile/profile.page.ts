@@ -132,7 +132,7 @@ export class ProfilePage {
   }
 
   openDevices(): void {
-    void this.router.navigate([ROUTES.security]);
+    void this.router.navigate([ROUTES.devices]);
   }
 
   async copyDid(): Promise<void> {

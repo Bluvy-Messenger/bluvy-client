@@ -29,7 +29,7 @@
     display: flex;
     align-items: center;
     gap: 4px;
-    color: var(--color-primary);
+    color: var(--color-link);
     font-size: 12px;
     font-weight: var(--weight-medium, 500);
 
@@ -73,16 +73,16 @@
   display: flex;
   align-items: flex-end;
   gap: var(--space-2);
-  padding: var(--space-2) var(--space-3);
-  padding-bottom: calc(var(--space-2) + env(safe-area-inset-bottom, 0px));
+  padding: 10px max(12px, calc((100% - 860px) / 2));
+  padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px));
   background: var(--color-surface);
   border-top: 1px solid var(--color-border);
 }
 
 .composer__attach {
   flex-shrink: 0;
-  width: 34px;
-  height: 34px;
+  width: 40px;
+  height: 40px;
   background: none;
   border: none;
   padding: 0;
@@ -93,32 +93,33 @@
   align-items: center;
   justify-content: center;
 
-  ion-icon { font-size: var(--icon-size-sm); }
+  ion-icon { font-size: 24px; }
+  &:hover { background: var(--color-interactive-hover); }
   &:disabled { opacity: 0.35; cursor: default; }
 
   // No dedicated "GIF" pictogram in Ionicons -- a text badge is clearer
   // than any generic icon and matches how other chat apps label this action.
   &--gif span {
     font-family: var(--font-sans);
-    font-size: 10px;
+    font-size: 14px;
     font-weight: var(--weight-bold);
-    letter-spacing: 0.02em;
   }
 }
 
 .composer__input {
   flex: 1;
-  --background: var(--color-bg);
+  --background: var(--color-search-bg);
   --color: var(--color-text-primary);
   --placeholder-color: var(--color-text-secondary);
-  --padding-start: var(--space-4);
-  --padding-end: var(--space-4);
+  --padding-start: 14px;
+  --padding-end: 14px;
   --padding-top: 9px;
   --padding-bottom: 9px;
+  border: 1px solid var(--color-border);
   font-family: var(--font-sans);
   font-size: var(--text-base);
-  border-radius: var(--radius-lg);
-  min-height: 38px;
+  border-radius: var(--radius-md);
+  min-height: 40px;
   max-height: 120px;
   overflow-y: auto;
   line-height: 1.4;
@@ -132,8 +133,8 @@
 
 .composer__send {
   flex-shrink: 0;
-  width: 38px;
-  height: 38px;
+  width: 40px;
+  height: 40px;
   border-radius: var(--radius-full);
   background: var(--color-primary);
   border: none;
@@ -201,7 +202,7 @@
   height: 28px;
   border-radius: 50%;
   background: rgba(0, 133, 255, 0.12);
-  color: var(--color-primary, #0085ff);
+  color: var(--color-link);
 
   ion-icon {
     font-size: 16px;

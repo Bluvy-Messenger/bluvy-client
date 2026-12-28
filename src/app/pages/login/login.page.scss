@@ -156,7 +156,7 @@
 .forgot-link {
   background: none;
   border: none;
-  color: var(--color-primary);
+  color: var(--color-link);
   font-family: var(--font-sans);
   font-size: var(--text-sm);
   cursor: pointer;
@@ -242,7 +242,7 @@
   cursor: pointer;
   text-decoration: none;
   opacity: 0.7;
-  &:hover { opacity: 1; color: var(--color-primary); }
+  &:hover { opacity: 1; color: var(--color-link); }
 
   &:focus-visible {
     outline: none;

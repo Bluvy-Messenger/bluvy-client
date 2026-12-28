@@ -9,13 +9,15 @@
   --color-primary:        #006AE6;
   --color-primary-hover:  #0057BE;
   --color-primary-active: #00459A;
+  // The accent as text: lighter in dark mode, to stay readable.
+  --color-link:           var(--color-primary);
   --color-border:         #E5E7EB;
   --color-success:        #22C55E;
   --color-warning:        #F59E0B;
   // Darkened from #EF4444 (~3.8:1) to reach 4.5:1 with white text.
   --color-danger:         #DC2626;
   --color-bubble-recv:    var(--color-surface);
-  --color-bubble-recv-border: var(--color-border);
+  --color-bubble-recv-border: transparent;
 
   // ── Typography ───────────────────────────────────────────────────────────────
   --font-sans: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
@@ -71,6 +73,7 @@
   // ── Interactive states ───────────────────────────────────────────────────
   --color-interactive-hover:  rgba(0, 0, 0, 0.04);
   --color-interactive-active: rgba(0, 0, 0, 0.07);
+  --color-interactive-selected: rgba(0, 0, 0, 0.1);
 
   // ── Safe Area ────────────────────────────────────────────────────────────────
   --safe-area-top: 0px;
@@ -100,9 +103,9 @@ html.palette-bluesky {
   --color-primary-active: #003785;
   --color-border:         #DCE2EA;
   --color-text-primary:   #0B0F19;
-  --color-text-secondary: #667B99;
+  --color-text-secondary: #5A6D89;
   --color-bubble-recv:    #EFF2F6;
-  --color-bubble-recv-border: #DCE2EA;
+  --color-bubble-recv-border: transparent;
   --color-search-bg:      #EFF2F6; // Light grey search
   --focus-ring:           0 0 0 3px rgba(0, 133, 255, 0.15);
   --color-interactive-hover:  rgba(0, 133, 255, 0.03);
@@ -135,9 +138,9 @@ html.palette-mu {
   --color-primary-active: #8C2F6A;
   --color-border:         #E0DED9;
   --color-text-primary:   #212121;
-  --color-text-secondary: #797876;
+  --color-text-secondary: #666563;
   --color-bubble-recv:    #EDEBE5;
-  --color-bubble-recv-border: #E0DED9;
+  --color-bubble-recv-border: transparent;
   --color-search-bg:      #EDEBE5; // Subdued mu search
   --focus-ring:           0 0 0 3px rgba(219, 74, 166, 0.15);
   --color-interactive-hover:  rgba(219, 74, 166, 0.03);
@@ -148,12 +151,12 @@ html.palette-mu {
 html.palette-mu.theme-dark {
   --color-bg:             #1A1A1A; // Unified Soft Charcoal Grey background
   --color-surface:        #1A1A1A; // Unified Soft Charcoal Grey surface
-  --color-border:         #242424;
+  --color-border:         #333333;
   --color-text-primary:   #FFFFFF;
   --color-text-secondary: #ABAAA6;
-  --color-bubble-recv:    #1F1F1F;
+  --color-bubble-recv:    #262626;
   --color-bubble-recv-border: transparent;
-  --color-search-bg:      #1F1F1F; // Charcoal search
+  --color-search-bg:      #262626; // Charcoal search
   --focus-ring:           0 0 0 3px rgba(219, 74, 166, 0.3);
   --color-interactive-hover:  rgba(219, 74, 166, 0.06);
   --color-interactive-active: rgba(219, 74, 166, 0.12);
@@ -169,9 +172,9 @@ html.palette-blacksky {
   --color-primary-active: #4545A8;
   --color-border:         #DFE1E1;
   --color-text-primary:   #070C0C;
-  --color-text-secondary: #6A6A6A;
+  --color-text-secondary: #5F5F5F;
   --color-bubble-recv:    #E8EAEA;
-  --color-bubble-recv-border: #DFE1E1;
+  --color-bubble-recv-border: transparent;
   --color-search-bg:      #E8EAEA; // Subdued search
   --focus-ring:           0 0 0 3px rgba(96, 96, 233, 0.2);
   --color-interactive-hover:  rgba(96, 96, 233, 0.04);
@@ -214,12 +217,12 @@ html.palette-blacksky.theme-dark {
   html.palette-mu:not(.theme-light) {
     --color-bg:             #1A1A1A;
     --color-surface:        #1A1A1A;
-    --color-border:         #242424;
+    --color-border:         #333333;
     --color-text-primary:   #FFFFFF;
     --color-text-secondary: #ABAAA6;
-    --color-bubble-recv:    #1F1F1F;
+    --color-bubble-recv:    #262626;
     --color-bubble-recv-border: transparent;
-    --color-search-bg:      #1F1F1F;
+    --color-search-bg:      #262626;
     --focus-ring:           0 0 0 3px rgba(219, 74, 166, 0.3);
     --color-interactive-hover:  rgba(219, 74, 166, 0.06);
     --color-interactive-active: rgba(219, 74, 166, 0.12);
@@ -275,9 +278,10 @@ html.theme-dark-black {
 
 // 2. Accent color overrides
 html.accent-blue {
-  --color-primary:        #0085ff;
-  --color-primary-hover:  #0059D6;
-  --color-primary-active: #0048AD;
+  --color-primary:        #0059D6;
+  --color-primary-hover:  #0048AD;
+  --color-primary-active: #003785;
+  --color-interactive-selected: rgba(0, 133, 255, 0.18);
   --focus-ring:           0 0 0 3px rgba(0, 133, 255, 0.15);
   --color-interactive-hover:  rgba(0, 133, 255, 0.03);
   --color-interactive-active: rgba(0, 133, 255, 0.08);
@@ -285,9 +289,10 @@ html.accent-blue {
 }
 
 html.accent-pink {
-  --color-primary:        #DB4AA6;
-  --color-primary-hover:  #C04293;
-  --color-primary-active: #A73981;
+  --color-primary:        #C04293;
+  --color-primary-hover:  #A73981;
+  --color-primary-active: #8C2F6A;
+  --color-interactive-selected: rgba(219, 74, 166, 0.18);
   --focus-ring:           0 0 0 3px rgba(219, 74, 166, 0.15);
   --color-interactive-hover:  rgba(219, 74, 166, 0.03);
   --color-interactive-active: rgba(219, 74, 166, 0.08);
@@ -295,9 +300,10 @@ html.accent-pink {
 }
 
 html.accent-orange {
-  --color-primary:        #F2571F;
-  --color-primary-hover:  #DB5019;
-  --color-primary-active: #C54A12;
+  --color-primary:        #C54A12;
+  --color-primary-hover:  #A83F0F;
+  --color-primary-active: #8C340C;
+  --color-interactive-selected: rgba(242, 87, 31, 0.18);
   --focus-ring:           0 0 0 3px rgba(242, 87, 31, 0.15);
   --color-interactive-hover:  rgba(242, 87, 31, 0.03);
   --color-interactive-active: rgba(242, 87, 31, 0.08);
@@ -305,9 +311,10 @@ html.accent-orange {
 }
 
 html.accent-green {
-  --color-primary:        #0D8A4B;
-  --color-primary-hover:  #0B7440;
-  --color-primary-active: #10642C;
+  --color-primary:        #0B7440;
+  --color-primary-hover:  #10642C;
+  --color-primary-active: #0C4F23;
+  --color-interactive-selected: rgba(13, 138, 75, 0.18);
   --focus-ring:           0 0 0 3px rgba(13, 138, 75, 0.15);
   --color-interactive-hover:  rgba(13, 138, 75, 0.03);
   --color-interactive-active: rgba(13, 138, 75, 0.08);
@@ -315,9 +322,10 @@ html.accent-green {
 }
 
 html.accent-purple {
-  --color-primary:        #986DC4;
-  --color-primary-hover:  #7845AA;
-  --color-primary-active: #6B4392;
+  --color-primary:        #7845AA;
+  --color-primary-hover:  #6B4392;
+  --color-primary-active: #573677;
+  --color-interactive-selected: rgba(152, 109, 196, 0.18);
   --focus-ring:           0 0 0 3px rgba(152, 109, 196, 0.15);
   --color-interactive-hover:  rgba(152, 109, 196, 0.03);
   --color-interactive-active: rgba(152, 109, 196, 0.08);
@@ -328,6 +336,7 @@ html.accent-indigo {
   --color-primary:        #6060E9;
   --color-primary-hover:  #5252C3;
   --color-primary-active: #4545A8;
+  --color-interactive-selected: rgba(96, 96, 233, 0.18);
   --focus-ring:           0 0 0 3px rgba(96, 96, 233, 0.15);
   --color-interactive-hover:  rgba(96, 96, 233, 0.03);
   --color-interactive-active: rgba(96, 96, 233, 0.08);
@@ -337,6 +346,7 @@ html.accent-indigo {
 // Dark modes & system-dark accents overrides
 html.accent-blue.theme-dark,
 html.accent-blue.theme-dark-black {
+  --color-link:           #99BDEF;
   --focus-ring:           0 0 0 3px rgba(0, 133, 255, 0.3);
   --color-interactive-hover:  rgba(0, 133, 255, 0.06);
   --color-interactive-active: rgba(0, 133, 255, 0.12);
@@ -345,6 +355,7 @@ html.accent-blue.theme-dark-black {
 
 html.accent-pink.theme-dark,
 html.accent-pink.theme-dark-black {
+  --color-link:           #E6B3D4;
   --focus-ring:           0 0 0 3px rgba(219, 74, 166, 0.3);
   --color-interactive-hover:  rgba(219, 74, 166, 0.06);
   --color-interactive-active: rgba(219, 74, 166, 0.12);
@@ -353,6 +364,7 @@ html.accent-pink.theme-dark-black {
 
 html.accent-orange.theme-dark,
 html.accent-orange.theme-dark-black {
+  --color-link:           #E8B7A0;
   --focus-ring:           0 0 0 3px rgba(242, 87, 31, 0.3);
   --color-interactive-hover:  rgba(242, 87, 31, 0.06);
   --color-interactive-active: rgba(242, 87, 31, 0.12);
@@ -361,6 +373,7 @@ html.accent-orange.theme-dark-black {
 
 html.accent-green.theme-dark,
 html.accent-green.theme-dark-black {
+  --color-link:           #9DC7B3;
   --focus-ring:           0 0 0 3px rgba(13, 138, 75, 0.3);
   --color-interactive-hover:  rgba(13, 138, 75, 0.06);
   --color-interactive-active: rgba(13, 138, 75, 0.12);
@@ -369,6 +382,7 @@ html.accent-green.theme-dark-black {
 
 html.accent-purple.theme-dark,
 html.accent-purple.theme-dark-black {
+  --color-link:           #C9B5DD;
   --focus-ring:           0 0 0 3px rgba(152, 109, 196, 0.3);
   --color-interactive-hover:  rgba(152, 109, 196, 0.06);
   --color-interactive-active: rgba(152, 109, 196, 0.12);
@@ -377,6 +391,7 @@ html.accent-purple.theme-dark-black {
 
 html.accent-indigo.theme-dark,
 html.accent-indigo.theme-dark-black {
+  --color-link:           #BFBFF6;
   --focus-ring:           0 0 0 3px rgba(96, 96, 233, 0.3);
   --color-interactive-hover:  rgba(96, 96, 233, 0.06);
   --color-interactive-active: rgba(96, 96, 233, 0.12);
@@ -385,36 +400,42 @@ html.accent-indigo.theme-dark-black {
 
 @media (prefers-color-scheme: dark) {
   html.accent-blue:not(.theme-light) {
+    --color-link:           #99BDEF;
     --focus-ring:           0 0 0 3px rgba(0, 133, 255, 0.3);
     --color-interactive-hover:  rgba(0, 133, 255, 0.06);
     --color-interactive-active: rgba(0, 133, 255, 0.12);
     --color-interactive-focus-bg: rgba(0, 133, 255, 0.15);
   }
   html.accent-pink:not(.theme-light) {
+    --color-link:           #E6B3D4;
     --focus-ring:           0 0 0 3px rgba(219, 74, 166, 0.3);
     --color-interactive-hover:  rgba(219, 74, 166, 0.06);
     --color-interactive-active: rgba(219, 74, 166, 0.12);
     --color-interactive-focus-bg: rgba(219, 74, 166, 0.15);
   }
   html.accent-orange:not(.theme-light) {
+    --color-link:           #E8B7A0;
     --focus-ring:           0 0 0 3px rgba(242, 87, 31, 0.3);
     --color-interactive-hover:  rgba(242, 87, 31, 0.06);
     --color-interactive-active: rgba(242, 87, 31, 0.12);
     --color-interactive-focus-bg: rgba(242, 87, 31, 0.15);
   }
   html.accent-green:not(.theme-light) {
+    --color-link:           #9DC7B3;
     --focus-ring:           0 0 0 3px rgba(13, 138, 75, 0.3);
     --color-interactive-hover:  rgba(13, 138, 75, 0.06);
     --color-interactive-active: rgba(13, 138, 75, 0.12);
     --color-interactive-focus-bg: rgba(13, 138, 75, 0.15);
   }
   html.accent-purple:not(.theme-light) {
+    --color-link:           #C9B5DD;
     --focus-ring:           0 0 0 3px rgba(152, 109, 196, 0.3);
     --color-interactive-hover:  rgba(152, 109, 196, 0.06);
     --color-interactive-active: rgba(152, 109, 196, 0.12);
     --color-interactive-focus-bg: rgba(152, 109, 196, 0.15);
   }
   html.accent-indigo:not(.theme-light) {
+    --color-link:           #BFBFF6;
     --focus-ring:           0 0 0 3px rgba(96, 96, 233, 0.3);
     --color-interactive-hover:  rgba(96, 96, 233, 0.06);
     --color-interactive-active: rgba(96, 96, 233, 0.12);

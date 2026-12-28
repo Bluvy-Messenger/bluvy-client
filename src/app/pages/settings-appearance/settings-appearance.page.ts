@@ -25,7 +25,7 @@ export class SettingsAppearancePage {
   readonly fontSize       = this.themeSvc.fontSize;
 
   goBack(): void {
-    void this.router.navigate([ROUTES.settings]);
+    void this.router.navigate([ROUTES.menu]);
   }
 
   setMode(mode: ThemeMode): void {

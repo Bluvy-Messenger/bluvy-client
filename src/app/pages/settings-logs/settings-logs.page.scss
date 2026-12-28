@@ -102,7 +102,7 @@ ion-content { --padding-top: 0; }
   &--active {
     background: var(--color-interactive-focus-bg);
     border-color: var(--color-interactive-active);
-    color: var(--color-primary);
+    color: var(--color-link);
   }
 
   &--warn.filter-btn--active { color: #f59e0b; background: rgba(245, 158, 11, 0.10); border-color: rgba(245, 158, 11, 0.25); }
@@ -149,7 +149,7 @@ ion-content { --padding-top: 0; }
     font-family: monospace;
     font-size: 10px;
     font-weight: var(--weight-semibold);
-    color: var(--color-primary);
+    color: var(--color-link);
     opacity: 0.8;
   }
 

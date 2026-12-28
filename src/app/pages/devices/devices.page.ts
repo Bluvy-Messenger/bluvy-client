@@ -173,8 +173,10 @@ export class DevicesPage {
   }
 
   goBack(): void {
-    void this.router.navigate([ROUTES.security]);
+    void this.router.navigate([ROUTES.menu]);
   }
+
+  readonly platformNames: Record<string, string | undefined> = { android: 'Android', ios: 'iOS', windows: 'Windows', linux: 'Linux' };
 
   platformIcon(platform: string): string {
     if (platform === 'android' || platform === 'ios') return 'phone-portrait-outline';

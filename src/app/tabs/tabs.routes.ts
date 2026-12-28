@@ -42,11 +42,6 @@ export const routes: Routes = [
           import('../pages/sync-settings/sync-settings.page').then(m => m.SyncSettingsPage),
       },
       {
-        path: 'settings',
-        loadComponent: () =>
-          import('../pages/settings/settings.page').then(m => m.SettingsPage),
-      },
-      {
         path: 'settings/appearance',
         loadComponent: () =>
           import('../pages/settings-appearance/settings-appearance.page')
@@ -83,11 +78,6 @@ export const routes: Routes = [
             .then(m => m.SettingsEmbedsPage),
       },
       {
-        path: 'security',
-        loadComponent: () =>
-          import('../pages/security/security.page').then(m => m.SecurityPage),
-      },
-      {
         path: 'devices',
         loadComponent: () =>
           import('../pages/devices/devices.page').then(m => m.DevicesPage),
@@ -108,6 +98,16 @@ export const routes: Routes = [
           import('../pages/settings-logs/settings-logs.page').then(m => m.SettingsLogsPage),
       },
       // Legacy route redirects
+      {
+        path: 'settings',
+        redirectTo: 'menu',
+        pathMatch: 'full',
+      },
+      {
+        path: 'security',
+        redirectTo: 'menu',
+        pathMatch: 'full',
+      },
       {
         path: 'message',
         redirectTo: 'conversations',

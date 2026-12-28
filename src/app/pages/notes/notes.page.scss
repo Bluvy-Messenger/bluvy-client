@@ -246,7 +246,7 @@ ion-content {
 
   .btn-save {
     background: #ffffff;
-    color: var(--color-primary, #0085ff);
+    color: var(--color-link);
   }
 }
 
@@ -281,7 +281,7 @@ ion-content {
   height: 64px;
   border-radius: var(--radius-full, 9999px);
   background: var(--color-primary-tint, rgba(0, 133, 255, 0.1));
-  color: var(--color-primary, #0085ff);
+  color: var(--color-link);
   display: flex;
   align-items: center;
   justify-content: center;

@@ -175,7 +175,7 @@
     // the button stays visible instead of blending into the bubble.
     :host(.msg-embed--mine) & {
       background: #fff;
-      color: var(--color-primary);
+      color: var(--color-link);
 
       &:hover { background: rgba(255, 255, 255, 0.88); }
     }

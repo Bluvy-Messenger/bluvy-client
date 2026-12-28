@@ -20,7 +20,6 @@ export const ROUTES = {
   more:               '/menu', // alias for backward compatibility
   menu:               '/menu',
   profile:            '/profile',
-  settings:           '/settings',
   settingsAppearance: '/settings/appearance',
   settingsLanguage:   '/settings/language',
   settingsNotifications: '/settings/notifications',
@@ -28,7 +27,6 @@ export const ROUTES = {
   settingsEmbeds:     '/settings/privacy/embeds',
   settingsBadge:      '/settings/privacy/badge',
   settingsSync:       '/settings/sync',
-  security:           '/security',
   devices:            '/devices',
   about:              '/about',
   aboutLog:           '/about/log',

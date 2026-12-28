@@ -24,7 +24,7 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
-  max-width: 72%;
+  max-width: min(80%, 560px);
 }
 
 .row__sender-name {
@@ -109,12 +109,12 @@
     &:hover {
       transform: scale(1.2);
       background-color: var(--color-background-hover, rgba(0, 0, 0, 0.06));
-      color: var(--color-primary, #0a84ff);
+      color: var(--color-link);
     }
 
     &--active {
       background-color: var(--color-background-hover, rgba(0, 0, 0, 0.1));
-      color: var(--color-primary, #0a84ff);
+      color: var(--color-link);
     }
 
     &--icon {
@@ -130,7 +130,7 @@
       color: var(--color-text-secondary);
       padding: 2px 6px;
       font-size: 16px;
-      &:hover { color: var(--color-primary); }
+      &:hover { color: var(--color-link); }
     }
   }
 }
@@ -209,8 +209,9 @@
 
 .bubble {
   width: 100%;
-  --bubble-pad-y: 10px;
-  --bubble-pad-x: 14px;
+  --bubble-pad-y: 8px;
+  --bubble-pad-x: 12px;
+  border-radius: var(--radius-lg);
   padding: var(--bubble-pad-y) var(--bubble-pad-x);
   overflow: hidden; // lets the full-bleed embed below clip to the bubble's own rounded corners
   display: flex;
@@ -236,20 +237,11 @@
   &--mine {
     background: var(--color-primary);
     color: #fff;
-    border-radius: 18px 18px 4px 18px;
-    &.bubble--first { border-radius: 18px 18px 4px 18px; }
-    &.bubble--middle { border-radius: 18px 4px 4px 18px; }
-    &.bubble--last { border-radius: 18px 4px 18px 18px; }
   }
 
   &--theirs {
     background: var(--color-bubble-recv);
-    border: 1px solid var(--color-bubble-recv-border);
     color: var(--color-text-primary);
-    border-radius: 18px 18px 18px 4px;
-    &.bubble--first { border-radius: 18px 18px 18px 4px; }
-    &.bubble--middle { border-radius: 4px 18px 18px 4px; }
-    &.bubble--last { border-radius: 4px 18px 18px 18px; }
   }
 
   &--pending { opacity: 0.6; }
@@ -295,19 +287,12 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 10px;
-  margin-bottom: 6px;
-  border-left: 3px solid rgba(255, 255, 255, 0.7);
-  background: rgba(0, 0, 0, 0.12);
-  border-radius: 6px;
+  padding-left: var(--space-2);
+  margin-bottom: var(--space-1);
+  border-left: 3px solid currentColor;
   cursor: pointer;
   font-size: 12px;
   transition: opacity 0.15s ease;
-
-  .bubble--theirs & {
-    border-left-color: var(--color-primary);
-    background: rgba(0, 0, 0, 0.04);
-  }
 
   &:hover {
     opacity: 0.85;
@@ -378,7 +363,7 @@
   &--active {
     background: rgba(var(--color-primary-rgb, 10, 132, 255), 0.12);
     border-color: var(--color-primary);
-    color: var(--color-primary);
+    color: var(--color-link);
     font-weight: 600;
   }
 
@@ -421,8 +406,7 @@ app-embed-preview-block[data-provider='gif'] {
   display: flex;
   align-items: center;
   gap: 3px;
-  align-self: flex-end;
-  margin-top: 4px;
+  margin-top: 2px;
 }
 
 // When the footer directly follows a full-bleed GIF, it overlaps the
@@ -445,7 +429,7 @@ app-embed-preview-block[data-provider='gif'] + .bubble__footer {
 
 .bubble__time {
   font-size: 11px;
-  opacity: 0.55;
+  opacity: 0.85;
   font-family: var(--font-sans);
 }
 
@@ -461,10 +445,6 @@ app-embed-preview-block[data-provider='gif'] + .bubble__footer {
 
 // Mobile responsiveness: keep action bar and emoji pickers within screen bounds
 @media (max-width: 768px) {
-  .row__col {
-    max-width: 85%;
-  }
-
   .action-bar {
     left: auto;
     right: 0;

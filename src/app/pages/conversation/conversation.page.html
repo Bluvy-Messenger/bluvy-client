@@ -1,8 +1,10 @@
 <ion-header>
   <ion-toolbar>
-    <ion-buttons slot="start">
-      <ion-back-button defaultHref="/conversations"></ion-back-button>
-    </ion-buttons>
+    @if (!bpSvc.isTablet()) {
+      <ion-buttons slot="start">
+        <ion-back-button defaultHref="/conversations"></ion-back-button>
+      </ion-buttons>
+    }
     @if (loading) {
       <ion-title>{{ 'conversation.loading' | translate }}</ion-title>
     } @else if (conversation && conversation.type === 'group') {
@@ -38,13 +40,18 @@
     } @else {
       <ion-title>{{ 'conversation.fallback' | translate }}</ion-title>
     }
-    @if (conversation) {
-      <ion-buttons slot="end">
+    <ion-buttons slot="end">
+      @if (conversation) {
         <ion-button (click)="openPopover($event)" [attr.aria-label]="'conversation.options' | translate">
           <ion-icon slot="icon-only" name="ellipsis-vertical-outline"></ion-icon>
         </ion-button>
-      </ion-buttons>
-    }
+      }
+      @if (bpSvc.isTablet()) {
+        <ion-button class="conv-close" (click)="close()" [attr.aria-label]="'conversation.close' | translate">
+          <ion-icon slot="icon-only" name="close-outline"></ion-icon>
+        </ion-button>
+      }
+    </ion-buttons>
   </ion-toolbar>
 </ion-header>
 

@@ -1,0 +1,60 @@
+<div class="menu-list">
+  <div class="account">
+    <app-avatar [src]="auth.currentUser()?.avatarUrl ?? null" [handle]="auth.currentUser()?.handle || ''" size="lg"></app-avatar>
+    <div class="settings-row__body">
+      <strong class="account__name">{{ auth.currentUser()?.displayName || auth.currentUser()?.handle }}</strong>
+      <span class="settings-row__sub">&#64;{{ auth.currentUser()?.handle }}</span>
+    </div>
+    @if (switching) { <ion-icon name="sync-outline" class="spin-animation"></ion-icon> }
+  </div>
+
+  @for (acc of accounts; track acc.did) {
+    @if (acc.did !== auth.currentUser()?.did) {
+      <button class="settings-row" (click)="switchAccount(acc.did)" [disabled]="switching">
+        <app-avatar [src]="acc.avatarUrl ?? null" [handle]="acc.handle" size="sm"></app-avatar>
+        <div class="settings-row__body">
+          <span class="settings-row__label">{{ acc.displayName || acc.handle }}</span>
+          <span class="settings-row__sub">&#64;{{ acc.handle }}</span>
+        </div>
+        @if (badgeSvc.hasBadge(acc.did)) { <span class="account__unread">{{ 'menu.unread' | translate }}</span> }
+        <ion-icon name="swap-horizontal-outline" class="settings-row__chevron"></ion-icon>
+      </button>
+    }
+  }
+  <button class="settings-row" (click)="addAccount()" [disabled]="switching">
+    <ion-icon name="person-add-outline" class="settings-row__icon"></ion-icon>
+    <span class="settings-row__label">{{ 'menu.add_account' | translate }}</span>
+  </button>
+
+  <hr>
+
+  <!-- Notes to self are turned off for now: put back { path: routes.notes, icon: 'bookmark-outline', label: 'notes.title' } in the list, and the entry of sidebar-list. -->
+  @for (item of items; track item.path) {
+    <button class="settings-row" [class.settings-row--selected]="isCurrent(item.path)" [attr.aria-current]="isCurrent(item.path) ? 'page' : null" (click)="open(item.path)">
+      <ion-icon [name]="item.icon" class="settings-row__icon"></ion-icon>
+      <span class="settings-row__label">{{ item.label | translate }}</span>
+      <ion-icon name="chevron-forward-outline" class="settings-row__chevron"></ion-icon>
+    </button>
+  }
+
+  <hr>
+
+  <button class="settings-row settings-row--danger" (click)="auth.logout()">
+    <ion-icon name="log-out-outline" class="settings-row__icon"></ion-icon>
+    <span class="settings-row__label">{{ 'menu.logout' | translate }}</span>
+  </button>
+  @if (environment.features.deleteAccount) {
+    @if (!confirmingDelete) {
+      <button class="settings-row settings-row--danger" (click)="confirmingDelete = true">
+        <ion-icon name="trash-outline" class="settings-row__icon"></ion-icon>
+        <span class="settings-row__label">{{ 'settings.delete_account' | translate }}</span>
+      </button>
+    } @else {
+      <div class="delete-confirm">
+        <p>{{ 'settings.delete_confirm' | translate }}</p>
+        <button class="settings-row" (click)="confirmingDelete = false">{{ 'common.cancel' | translate }}</button>
+        <a class="settings-row settings-row--danger" href="mailto:contact@thomasfds.fr?subject=Suppression%20de%20compte%20Bluvy"><span class="settings-row__label">{{ 'settings.delete_support' | translate }}</span></a>
+      </div>
+    }
+  }
+</div>
