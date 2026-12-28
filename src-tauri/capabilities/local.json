@@ -5,6 +5,10 @@
   "windows": ["main"],
   "permissions": [
     {
+      "identifier": "opener:allow-open-url",
+      "allow": [{ "url": "http://127.0.0.1:8018/*", "app": "inAppBrowser" }]
+    },
+    {
       "identifier": "http:default",
       "allow": [{ "url": "http://127.0.0.1:8018/*" }]
     }

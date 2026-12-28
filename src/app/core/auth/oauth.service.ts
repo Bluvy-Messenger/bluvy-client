@@ -44,14 +44,17 @@ export class OAuthService {
     // Not in memory only: Android may kill the app while the browser is open.
     await Preferences.set({ key: VERIFIER_KEY, value: verifier });
     const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
-    const isVerified = isTauri() && platform() === 'android' && environment.webUrl.startsWith('https:');
+    const isAndroid = isTauri() && platform() === 'android';
+    const isVerified = isAndroid && environment.webUrl.startsWith('https:');
     const challenge = base64url(new Uint8Array(digest));
-    const query = new URLSearchParams({ challenge, ...(handle ? { handle } : {}), ...(isTauri() ? { client: isVerified ? 'android' : 'tauri' } : {}) });
+    const query = new URLSearchParams({ challenge, ...(handle ? { handle } : {}), ...(isTauri() && !isVerified ? { client: 'tauri' } : {}) });
     const url = `${environment.webUrl}/oauth/app?${query}`;
 
     if (isTauri()) {
-      if (!isVerified) await this.showCode(await confirmationCode(challenge));
-      await openUrl(url);
+      // Over the app on Android, as Browser.open() does below. A computer has only its own browser.
+      const open = () => openUrl(url, isAndroid ? 'inAppBrowser' : undefined);
+      if (isVerified) await open();
+      else await this.showCode(await confirmationCode(challenge), open);
     } else if (Capacitor.isNativePlatform()) {
       await Browser.open({ url });
     } else {
@@ -59,12 +62,19 @@ export class OAuthService {
     }
   }
 
-  private async showCode(code: string): Promise<void> {
+  /** Stays open behind the browser, for whoever forgot the code. */
+  private async showCode(code: string, open: () => Promise<void>): Promise<void> {
     await this.codeAlert?.dismiss();
     this.codeAlert = await this.alertCtrl.create({
       header:    `${code.slice(0, 3)} ${code.slice(3)}`,
       message:   this.i18n.instant('login.code'),
-      buttons:   [this.i18n.instant('common.close')],
+      buttons:   [
+        { text: this.i18n.instant('common.cancel'), role: 'cancel' },
+        { text: this.i18n.instant('common.continue'), handler: () => {
+          open().catch(err => console.error('[OAuthService] the browser did not open:', err));
+          return false;
+        } },
+      ],
       backdropDismiss: false,
     });
     await this.codeAlert.present();

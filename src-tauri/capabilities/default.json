@@ -11,6 +11,10 @@
     "deep-link:default",
     "notification:default",
     "opener:default",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [{ "url": "https://messenger.bluvy.app/*", "app": "inAppBrowser" }]
+    },
     "os:default",
     "os:allow-hostname",
     "sql:default",

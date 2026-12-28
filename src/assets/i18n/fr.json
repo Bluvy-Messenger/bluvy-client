@@ -100,7 +100,7 @@
   "landing.how.step3.title": "3. Cryptage absolu",
   "landing.how.step3.desc": "Vos discussions privées transitent chiffrées de bout en bout. Même en cas d'accès aux serveurs, personne d'autre ne peut les lire.",
   "login.subtitle": "Messagerie privée basée sur Bluesky",
-  "login.code": "Saisissez ce code dans la page qui s'ouvre dans votre navigateur. Ne le donnez à personne.",
+  "login.code": "Retenez ce code : la page de connexion va vous le demander. Ne le donnez à personne.",
   "login.submit": "Se connecter",
   "login.or": "ou",
   "login.create": "Créer un compte sur Bluesky",
