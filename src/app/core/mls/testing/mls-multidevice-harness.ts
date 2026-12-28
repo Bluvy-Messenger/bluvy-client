@@ -164,6 +164,10 @@ export class FakeMlsBackend {
     return { acquired: true };
   }
 
+  releaseCommitLock(conversationId: string, deviceId: string): void {
+    if (this.locks.get(conversationId) === deviceId) this.locks.delete(conversationId);
+  }
+
   // Registers which real device a participant DID resolves to, so
   // consumeKeyPackage(participantDid) can generate a real, joinable key
   // package for that exact device (mirrors production's
@@ -328,6 +332,10 @@ class FakeDeviceRepository extends MlsRepository {
 
   override async acquireCommitLock(conversationId: string): Promise<AcquireCommitLockResponse> {
     return this.backend.acquireCommitLock(conversationId, this.deviceId);
+  }
+
+  override async releaseCommitLock(conversationId: string): Promise<void> {
+    this.backend.releaseCommitLock(conversationId, this.deviceId);
   }
 
   override async postCommit(

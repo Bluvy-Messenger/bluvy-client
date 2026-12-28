@@ -35,7 +35,9 @@ describe('MlsCoordinatorService', () => {
       'processWelcomeForConversation',
       'fetchAndProcessPendingWelcome',
       'clearConversationGroup',
+      'renewKeysIfDue',
     ]);
+    mockMlsSvc.renewKeysIfDue.and.resolveTo(true);
     mockMessageCacheSvc = jasmine.createSpyObj<MessageCacheService>('MessageCacheService', ['store', 'exists', 'getAllIds', 'getMessagesPage', 'getById']);
     mockConvSvc = jasmine.createSpyObj<ConversationsService>('ConversationsService', ['getMessages']);
     mockPendingRepo = jasmine.createSpyObj<PendingDecryptRepository>('PendingDecryptRepository', ['enqueue', 'remove', 'markAttempt', 'getAll', 'clear']);

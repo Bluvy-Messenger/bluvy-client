@@ -412,11 +412,13 @@ describe('P1 CRASH/RESTART FIX -- reprovisionLostStateDevice() pendingReprovisio
       // B independently revokes D outright (unrelated to A's crashed
       // reprovision attempt, which never reached the server).
       await b.membershipSvc.removeRevokedDeviceFromAllGroups(DEVICE_D.id, USER_B, DEVICE_B);
-      await a.commitSvc.catchUpMissedCommits(CONV_ID, USER_A, DEVICE_A);
+      // Refused for now: B's key renewal follows B's Remove, not A's phantom commit. Recovery goes back and applies both.
+      await expectAsync(a.commitSvc.catchUpMissedCommits(CONV_ID, USER_A, DEVICE_A)).toBeRejected();
 
       const a2 = restartDevice(backend, USER_A, DEVICE_A, a);
       await a2.membershipSvc.recoverPendingReprovisions(USER_A, DEVICE_A);
 
+      expect(a2.epoch(CONV_ID)).toBe(b.epoch(CONV_ID));
       expect(a2.memberDeviceIds(CONV_ID)).withContext('D stays removed -- recovery must not resurrect it via previousStateB64').not.toContain(DEVICE_D.id);
       expect(a2.getPendingReprovision(CONV_ID)).toBeUndefined();
     });

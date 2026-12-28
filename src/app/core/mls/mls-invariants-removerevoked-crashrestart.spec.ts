@@ -81,7 +81,7 @@ describe('P0 CRASH/RESTART FIX -- removeRevokedDeviceFromAllGroups() pendingRemo
     let markerSeenDuringPostCommit: PendingRemovalRecord | undefined;
     const original = backend.postCommit.bind(backend);
     backend.postCommit = (async (...args: Parameters<typeof backend.postCommit>) => {
-      markerSeenDuringPostCommit = a.getPendingRemoval(CONV_ID);
+      markerSeenDuringPostCommit ??= a.getPendingRemoval(CONV_ID); // the first one: the key renewal that follows has its own
       return original(...args);
     }) as typeof backend.postCommit;
 
@@ -121,7 +121,7 @@ describe('P0 CRASH/RESTART FIX -- removeRevokedDeviceFromAllGroups() pendingRemo
       await a2.membershipSvc.removeRevokedDeviceFromAllGroups(DEVICE_C.id, USER_A, DEVICE_A);
       expect(a2.memberDeviceIds(CONV_ID)).not.toContain(DEVICE_C.id);
       const applied = await b.commitSvc.catchUpMissedCommits(CONV_ID, USER_B, DEVICE_B);
-      expect(applied).toBe(1);
+      expect(applied).toBe(2); // the Remove and the key renewal
       expect(b.memberDeviceIds(CONV_ID).sort()).toEqual(a2.memberDeviceIds(CONV_ID).sort());
     });
 
@@ -435,12 +435,15 @@ describe('P0 CRASH/RESTART FIX -- removeRevokedDeviceFromAllGroups() pendingRemo
 
       await simulateOptimisticRemoveWithMarker(a, CONV_ID, DEVICE_C.id); // A's crashed attempt targeting C
       await b.membershipSvc.removeRevokedDeviceFromAllGroups('device-e1', USER_B, DEVICE_B); // B independently, genuinely revokes E
-      await a.commitSvc.catchUpMissedCommits(CONV_ID, USER_A, DEVICE_A);
+      // Refused for now: B's key renewal follows B's Remove, not A's phantom one. Recovery goes back and applies both.
+      await expectAsync(a.commitSvc.catchUpMissedCommits(CONV_ID, USER_A, DEVICE_A)).toBeRejected();
 
       const a2 = restartDevice(backend, USER_A, DEVICE_A, a);
       await a2.membershipSvc.recoverPendingRemovals(USER_A, DEVICE_A);
 
       expect(a2.memberDeviceIds(CONV_ID)).withContext('E correctly stays removed -- recovery never resurrects a REAL removal it wasn\'t responsible for').not.toContain('device-e1');
+      expect(a2.memberDeviceIds(CONV_ID).sort()).toEqual(b.memberDeviceIds(CONV_ID).sort());
+      expect(await b.messageCryptoSvc.decryptMessage(CONV_ID, USER_B, DEVICE_B, await a2.messageCryptoSvc.encryptMessage(CONV_ID, USER_A, DEVICE_A, 'same group'))).toBe('same group');
       expect(a2.getPendingRemoval(CONV_ID)).toBeUndefined();
     });
 
@@ -511,7 +514,7 @@ describe('P0 CRASH/RESTART FIX -- removeRevokedDeviceFromAllGroups() pendingRemo
   });
 
   // ── 16. No double Remove, across the full failure -> recovery -> retry chain ──
-  it('16. no double Remove across failure -> recovery -> retry: exactly one leaf removed, exactly one real commit total', async () => {
+  it('16. no double Remove across failure -> recovery -> retry: exactly one leaf removed, exactly one real Remove', async () => {
     const backend = new FakeMlsBackend();
     const a = new Device(backend, USER_A, DEVICE_A);
     const b = new Device(backend, USER_B, DEVICE_B);
@@ -524,7 +527,7 @@ describe('P0 CRASH/RESTART FIX -- removeRevokedDeviceFromAllGroups() pendingRemo
     await a2.membershipSvc.recoverPendingRemovals(USER_A, DEVICE_A); // Case A rollback
     await a2.membershipSvc.removeRevokedDeviceFromAllGroups(DEVICE_C.id, USER_A, DEVICE_A); // real retry
 
-    expect(backend.getCommits(CONV_ID).length).withContext('exactly one real commit for the whole sequence').toBe(commitsBefore + 1);
+    expect(backend.getCommits(CONV_ID).length).withContext('one Remove and its key renewal for the whole sequence').toBe(commitsBefore + 2);
     expect(a2.memberDeviceIds(CONV_ID).filter(id => id === DEVICE_C.id).length).toBe(0);
     expect(a2.memberDeviceIds(CONV_ID).sort()).toEqual([DEVICE_A.id, DEVICE_B.id].sort());
   });

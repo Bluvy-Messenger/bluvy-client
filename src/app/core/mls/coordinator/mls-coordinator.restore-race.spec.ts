@@ -56,7 +56,9 @@ describe('MlsCoordinatorService — restore vs. Welcome race (AUDIT_08 P0 regres
       'clearConversationGroup',
       'injectRestoredGroupStates',
       'encryptMessage',
+      'renewKeysIfDue',
     ]);
+    mockMlsSvc.renewKeysIfDue.and.resolveTo(true);
     Object.defineProperty(mockMlsSvc, 'epochConflict$', { value: new Subject(), configurable: true });
 
     const mockMessageCacheSvc = jasmine.createSpyObj<MessageCacheService>('MessageCacheService', ['store', 'exists', 'getAllIds', 'getMessagesPage', 'getById']);
