@@ -113,6 +113,12 @@ export class MessageExchangeService {
     });
   }
 
+  /** Tries again what could not be read. Not while messages are erased: one would be kept again. */
+  async retryUnreadable(conversationId: string): Promise<void> {
+    const { user, device } = this.account();
+    await this.alone(conversationId, () => this.coordinator.retryUndecryptableFromCache(conversationId, user, device));
+  }
+
   private async keep(message: Omit<MessageItem, 'ciphertext'>, plaintext: string, authorSignature?: string): Promise<CachedMessage> {
     const cached = { ...this.toCached(message, plaintext, false), authorSignature };
     await this.cache.store(cached);

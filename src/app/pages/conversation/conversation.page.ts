@@ -4,7 +4,7 @@ import {
 import { ActivatedRoute, Router } from '@angular/router';
 import { AsyncPipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { firstValueFrom, Observable, Subscription } from 'rxjs';
+import { firstValueFrom, fromEvent, Observable, Subscription } from 'rxjs';
 import { map } from 'rxjs/operators';
 import {
   IonHeader, IonToolbar, IonTitle, IonContent,
@@ -47,6 +47,8 @@ import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 
 import { PeerMessageRecoveryService } from '../../core/mls/recovery/peer-message-recovery.service';
 import { ROUTES } from '../../core/routes';
+
+const PAGE = 50;
 
 function newMessage(plaintext: string): OutgoingMessage {
   return { id: crypto.randomUUID(), plaintext, createdAt: Date.now() };
@@ -108,6 +110,11 @@ export class ConversationPage implements OnDestroy {
 
   conversation:    ConversationListItem | null = null;
   displayMessages: DisplayMessage[] = [];
+  /** Kept on this device, and not shown yet. */
+  hasOlder = false;
+  private shown = PAGE;
+  /** The end of the conversation is on screen: it stays so when messages come. */
+  private isFollowing = true;
   replyingTo:      MessageReplyTo | null = null;
   loading          = false;
   sending          = false;
@@ -171,6 +178,9 @@ export class ConversationPage implements OnDestroy {
     // THIS visit isn't immediately clobbered back to true by loadHistory().
     this.mlsGroupReady = true;
     this.displayMessages = [];
+    this.shown = PAGE;
+    this.hasOlder = false;
+    this.isFollowing = true;
     // Nothing may be written to the one shown before.
     if (this.conversation?.id !== currentConvId) this.conversation = null;
 
@@ -326,6 +336,7 @@ export class ConversationPage implements OnDestroy {
   }
 
   ionViewDidEnter(): void {
+    void this.followScroll();
     this.scrollToBottom();
   }
 
@@ -426,13 +437,36 @@ export class ConversationPage implements OnDestroy {
   }
 
   /** The cached messages, and those not sent yet. */
-  private showCached(messages: CachedMessage[]): void {
+  /** @returns what is shown, also what cannot be read */
+  private async showCached(): Promise<CachedMessage[]> {
+    const conversationId = this.conversationId;
+    const { size } = await this.messageCacheSvc.getAllIds(conversationId);
+    let messages: CachedMessage[], shown: DisplayMessage[];
+    do {
+      ({ messages } = await this.messageCacheSvc.getMessages(conversationId, this.shown, true));
+      if (this.conversationId !== conversationId) return [];
+      shown = this.processMessagesAndFilterReactions(messages);
+      this.hasOlder = size > this.shown;
+      // Reactions and deleted messages fill no line.
+    } while (this.hasOlder && shown.length < PAGE / 2 && (this.shown += PAGE));
     const cached = new Set(messages.map(({ id }) => id));
     this.displayMessages = [
-      ...this.processMessagesAndFilterReactions(messages),
+      ...shown,
       ...this.displayMessages.filter(({ id, pending, failed }) => (pending || failed) && !cached.has(id)),
     ].sort((a, b) => a.createdAt - b.createdAt);
-    this.scrollToBottom();
+    this.follow();
+    return messages;
+  }
+
+  async showOlder(): Promise<void> {
+    const scroller = await this.ionContent.getScrollElement();
+    this.isFollowing = false;
+    this.shown += PAGE;
+    const fromEnd = scroller.scrollHeight - scroller.scrollTop;
+    await this.showCached();
+    this.cdr.detectChanges();
+    // What was being read stays in place.
+    scroller.scrollTop = scroller.scrollHeight - fromEnd;
   }
 
   /** A contact's key that changed is reported through warning. */
@@ -489,9 +523,8 @@ export class ConversationPage implements OnDestroy {
     if (!user || !device) return;
 
     // [1] Show cached messages immediately — no MLS calls.
-    const cacheResult = await this.messageCacheSvc.getMessages(currentConvId, 50, true);
+    const shown = await this.showCached();
     if (this.conversationId !== currentConvId) return;
-    this.showCached(cacheResult.messages);
 
     // [2] Fetch the server's messages for gap detection, sender info repair, and placeholder recovery.
     const page = await firstValueFrom(this.convSvc.getMessages(currentConvId));
@@ -503,9 +536,13 @@ export class ConversationPage implements OnDestroy {
 
     // Away for more than one page: go back to what this device knows.
     const clearedAt = this.messageCacheSvc.getHistoryClearedAt(currentConvId);
-    const isKnown = (msg: MessageItem) => allCachedIds.has(msg.id) || (clearedAt !== null && msg.createdAt <= clearedAt);
+    const isCleared = (msg: MessageItem) => clearedAt !== null && msg.createdAt <= clearedAt;
+    const isKnown = (msg: MessageItem) => allCachedIds.has(msg.id) || isCleared(msg);
+    const upTo = this.messageCacheSvc.getReadUpTo(currentConvId);
+    const newest = page.data.at(-1)?.createdAt;
+    const isReached = (msg: MessageItem) => isCleared(msg) || (upTo === null ? isKnown(msg) : msg.createdAt < upTo);
     let { cursor, hasMore } = page;
-    while (allCachedIds.size > 0 && hasMore && cursor && !page.data.some(isKnown)) {
+    while (allCachedIds.size > 0 && hasMore && cursor && !page.data.some(isReached)) {
       const older = await firstValueFrom(this.convSvc.getMessages(currentConvId, cursor));
       if (this.conversationId !== currentConvId) return;
       page.data.unshift(...older.data);
@@ -527,9 +564,8 @@ export class ConversationPage implements OnDestroy {
       }
     }
     if (senderUpdated) {
-      const refreshed = await this.messageCacheSvc.getMessages(currentConvId, 50, true);
+      await this.showCached();
       if (this.conversationId !== currentConvId) return;
-      this.showCached(refreshed.messages);
     }
 
     // [4.5] Attempt to recover orphaned own-device placeholders AND messages
@@ -543,7 +579,7 @@ export class ConversationPage implements OnDestroy {
     // first attempt), a fresh decrypt can succeed. Neither category was ever
     // consumed successfully, so retrying doesn't touch an already-used ratchet
     // generation the way re-decrypting a *successful* past message would.
-    const orphans = cacheResult.messages.filter(
+    const orphans = shown.filter(
       m => m.deletedAt === null && !m.id.startsWith('spliced:') && (
         (m.isMine && m.plaintext === '' && !m.undecryptable) ||
         m.undecryptable
@@ -565,9 +601,8 @@ export class ConversationPage implements OnDestroy {
         if (read?.plaintext) anyFixed = true;
       }
       if (anyFixed) {
-        const refreshed = await this.messageCacheSvc.getMessages(currentConvId, 50, true);
+        await this.showCached();
         if (this.conversationId !== currentConvId) return;
-        this.showCached(refreshed.messages);
       }
     }
 
@@ -579,9 +614,8 @@ export class ConversationPage implements OnDestroy {
     const healedCount = await this.coordinator.retryUndecryptableViaCloudBackup(currentConvId, user, device);
     if (this.conversationId !== currentConvId) return;
     if (healedCount > 0) {
-      const refreshed = await this.messageCacheSvc.getMessages(currentConvId, 50, true);
+      await this.showCached();
       if (this.conversationId !== currentConvId) return;
-      this.showCached(refreshed.messages);
     }
 
     // [5] Missing = on server but not in cache and not already being handled by socket.
@@ -598,16 +632,26 @@ export class ConversationPage implements OnDestroy {
       this.knownIds.add(msg.id);
     }
 
-    if (missing.length === 0) return;
+    // Those the realtime event is dealing with are not kept yet.
+    let isComplete = page.data.every(msg => isKnown(msg) || missing.includes(msg));
 
     // [7] Process missing in ASC order (getMessages guarantees ASC — required for ratchet).
     const newMessages: CachedMessage[] = [];
-    for (const msg of missing) {
-      const cached = await this.exchange.receive(msg);
+    for (const [i, msg] of missing.entries()) {
+      let cached: CachedMessage | null;
+      try {
+        cached = await this.exchange.receive(msg);
+      } catch (err) {
+        // Looked for again next time.
+        for (const { id } of missing.slice(i)) this.knownIds.delete(id);
+        throw err;
+      }
       if (this.conversationId !== currentConvId) return;
       // Null: queued by the coordinator, shown through pendingDecryptReplayed$ once the group is ready.
       if (cached) newMessages.push(cached);
+      else isComplete = false;
     }
+    if (isComplete && newest !== undefined) this.messageCacheSvc.setReadUpTo(currentConvId, newest);
 
     // [8] Merge gap messages using upsert to prevent duplicates (e.g. socket race).
     if (newMessages.length > 0) {
@@ -615,7 +659,9 @@ export class ConversationPage implements OnDestroy {
         this.upsertDisplay(m);
       }
       this.displayMessages.sort((a, b) => a.createdAt - b.createdAt);
-      this.scrollToBottom();
+      this.follow();
+      // One received before more than 200 others could not be read then. Shown through pendingDecryptReplayed$.
+      await this.exchange.retryUnreadable(currentConvId);
     }
   }
 
@@ -864,7 +910,7 @@ export class ConversationPage implements OnDestroy {
         }
         this.displayMessages.sort((a, b) => a.createdAt - b.createdAt);
         this.cdr.detectChanges();
-        this.scrollToBottom();
+        this.follow();
       }),
     );
 
@@ -977,7 +1023,7 @@ export class ConversationPage implements OnDestroy {
             await this.coordinator.catchUpMissedCommits(convId, user, device);
             await this.coordinator.fetchAndProcessPendingWelcome(convId, user, device);
             await this.coordinator.replayPendingDecrypts(convId, user, device);
-            await this.coordinator.retryUndecryptableFromCache(convId, user, device);
+            await this.exchange.retryUnreadable(convId);
             const latest = await firstValueFrom(this.convSvc.getConversationById(convId));
             if (this.conversation?.id === convId) {
               this.conversation = latest;
@@ -1179,7 +1225,7 @@ export class ConversationPage implements OnDestroy {
     this.upsertDisplay(cachedMsg);
     this.markReadIfVisible();
     this.cdr.detectChanges();
-    this.scrollToBottom();
+    this.follow();
   }
 
   private buildCached(
@@ -1289,6 +1335,22 @@ export class ConversationPage implements OnDestroy {
     } catch {
       // Non-critical -- ignore.
     }
+  }
+
+  private async followScroll(): Promise<void> {
+    const scroller = await this.ionContent.getScrollElement();
+    let last = scroller.scrollTop;
+    this.subs.add(fromEvent(scroller, 'scroll').subscribe(() => {
+      const top = scroller.scrollTop, atBottom = scroller.scrollHeight - top - scroller.clientHeight < 80;
+      // Only going up leaves the end: on the way down to it, more may come.
+      if (atBottom || top < last) this.isFollowing = atBottom;
+      last = top;
+    }));
+  }
+
+  /** Not for someone reading older messages. */
+  private follow(): void {
+    if (this.isFollowing) this.scrollToBottom();
   }
 
   private scrollToBottom(): void {

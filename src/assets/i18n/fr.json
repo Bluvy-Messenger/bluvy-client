@@ -143,6 +143,7 @@
   "conversation.history_partially_recovered": "{{count}} message(s) n'ont pas pu être récupérés et restent chiffrés.",
   "conversation.today": "Aujourd'hui",
   "conversation.yesterday": "Hier",
+  "conversation.older": "Messages précédents",
   "conversation.empty_chat_desc": "Début de votre historique de messagerie sécurisé avec @{{handle}}",
   "conversation.options": "Options",
   "conversation.action.profile": "Voir le profil",

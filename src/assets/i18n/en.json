@@ -143,6 +143,7 @@
   "conversation.history_partially_recovered": "{{count}} message(s) could not be recovered and remain encrypted.",
   "conversation.today": "Today",
   "conversation.yesterday": "Yesterday",
+  "conversation.older": "Earlier messages",
   "conversation.empty_chat_desc": "Beginning of your secure messaging history with @{{handle}}",
   "conversation.options": "Options",
   "conversation.action.profile": "View profile",
