@@ -75,6 +75,7 @@ export class MessageCacheService {
 
   async clearAllForUser(userDid: string): Promise<void> {
     const sanitizedDid = userDid.replace(/[^a-zA-Z0-9]/g, '_');
+    for (const key of Object.keys(localStorage).filter(key => key.startsWith(`read_up_to_cache:${userDid}:`))) localStorage.removeItem(key);
 
     // Close this store's own open connection first (production incident:
     // logging out while viewing a conversation left WebMessageStore's
@@ -301,6 +302,21 @@ export class MessageCacheService {
 
   private historyClearedKey(conversationId: string): string {
     return 'history_cleared_' + conversationId;
+  }
+
+  /** The date up to which nothing is missing here. Knowing a message does not tell it: it may have come, or been written, before those missed. */
+  getReadUpTo(conversationId: string): number | null {
+    const raw = localStorage.getItem(this.readUpToKey(conversationId));
+    return raw === null ? null : Number(raw);
+  }
+
+  setReadUpTo(conversationId: string, createdAt: number): void {
+    localStorage.setItem(this.readUpToKey(conversationId), String(createdAt));
+  }
+
+  // By device: another account, or this one signed in again, has its own messages.
+  private readUpToKey(conversationId: string): string {
+    return `read_up_to_${this.initializedScope}_${conversationId}`;
   }
 
   // ── Private ────────────────────────────────────────────────────────────────

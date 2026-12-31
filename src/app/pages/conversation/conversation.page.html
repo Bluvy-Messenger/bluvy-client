@@ -84,6 +84,9 @@
       </div>
     } @else {
       <div class="messages-list" role="log" aria-live="polite" aria-relevant="additions">
+        @if (hasOlder) {
+          <ion-button fill="clear" size="small" expand="block" (click)="showOlder()">{{ 'conversation.older' | translate }}</ion-button>
+        }
         @for (msg of displayMessages; track msg.id; let i = $index) {
           @if (getDateSeparator(i); as label) {
             <div class="date-sep">{{ label }}</div>
