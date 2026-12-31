@@ -6,10 +6,6 @@ plugins {
     id("rust")
 }
 
-// The version of the Ionic app, which this one replaces: four numbers, which tauri.conf.json refuses.
-val ionicBuild = providers.fileContents(layout.projectDirectory.file("../../../../android/app/build.gradle")).asText.get()
-fun published(line: String): String = Regex(line).find(ionicBuild)!!.groupValues[1]
-
 android {
     compileSdk = 37
     namespace = "bluvy.application.official"
@@ -18,8 +14,10 @@ android {
         applicationId = "bluvy.application.official"
         minSdk = 24
         targetSdk = 37
-        versionCode = published("versionCode (\\d+)").toInt()
-        versionName = published("versionName \"(.+)\"")
+        // Those of the Ionic app, which this one replaces: four numbers, which tauri.conf.json refuses.
+        // To raise before each release.
+        versionCode = 32
+        versionName = "1.0.15.9"
     }
     buildTypes {
         getByName("debug") {

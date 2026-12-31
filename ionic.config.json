@@ -1,7 +1,5 @@
 {
   "name": "skychat",
-  "integrations": {
-    "capacitor": {}
-  },
+  "integrations": {},
   "type": "angular-standalone"
 }

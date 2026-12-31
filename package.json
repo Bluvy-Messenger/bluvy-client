@@ -11,7 +11,6 @@
     "start": "ng serve --host 0.0.0.0",
     "serve": "ionic serve --host 0.0.0.0",
     "build": "ng build",
-    "build:prod": "ionic build --prod && npx cap sync && npx cap copy && npx cap open android",
     "watch": "ng build --watch --configuration development",
     "test": "ng test",
     "lint": "ng lint",
