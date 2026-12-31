@@ -54,6 +54,11 @@ function newMessage(plaintext: string): OutgoingMessage {
   return { id: crypto.randomUUID(), plaintext, createdAt: Date.now() };
 }
 
+/** A failure on the way. Not a refusal, by the server or because a contact's key or the members changed. */
+function isNetworkFailure(err: unknown): boolean {
+  return err instanceof HttpErrorResponse && (err.status === 0 || err.status >= 500);
+}
+
 /** One of these people blocked the other. */
 function isBlockedError(err: unknown): boolean {
   return err instanceof HttpErrorResponse && err.error?.error?.code === 'BLOCKED';
@@ -150,6 +155,8 @@ export class ConversationPage implements OnDestroy {
   protected conversationId  = '';
   private subs              = new Subscription();
   private knownIds          = new Set<string>();
+  /** Failed on the way: sent again when the network is back. */
+  private toSendAgain       = new Set<string>();
   private ensureGroupAbort: AbortController | null = null;
 
   // Ionic keeps this page instance alive in its navigation stack instead of
@@ -402,6 +409,7 @@ export class ConversationPage implements OnDestroy {
     this.sending = true;
     this.error   = '';
     this.knownIds.add(message.id); // this method shows it, not the realtime event
+    this.toSendAgain.delete(message.id);
     this.showOutgoing(message, { pending: true });
     this.scrollToBottom();
     try {
@@ -417,6 +425,7 @@ export class ConversationPage implements OnDestroy {
       if (!environment.production) console.error('[ConversationPage] message not sent:', err);
       if (this.conversationId !== conversation.id) return;
       this.showOutgoing(message, { failed: true });
+      if (isNetworkFailure(err)) this.toSendAgain.add(message.id);
       this.error = this.i18n.instant(isBlockedError(err) ? 'conversation.cannot_write' : 'conversation.send_failed');
     } finally {
       this.sending = false;
@@ -1032,6 +1041,10 @@ export class ConversationPage implements OnDestroy {
             this.cdr.detectChanges();
           } catch (err) {
             if (!environment.production) console.warn('[MLS] reconnect recovery failed:', err);
+          }
+          for (const message of this.displayMessages.filter(({ id, failed }) => failed && this.toSendAgain.has(id))) {
+            // Whoever the user has not accepted yet is theirs to decide about first.
+            if (this.conversationId === convId && !this.warning) await this.retrySendMessage(message);
           }
         })();
       }),

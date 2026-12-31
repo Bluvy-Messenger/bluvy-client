@@ -100,6 +100,14 @@ export class SocketService {
   readonly messageResendRequested$: Observable<MessageResendRequestPayload> = this._messageResendRequested.asObservable();
   readonly messageResent$:       Observable<MessageResentPayload>       = this._messageResent.asObservable();
 
+  constructor() {
+    // The next attempt may be 30 seconds away, or a dead connection not known yet.
+    window.addEventListener('online', () => {
+      if (this.socket) this.socket.disconnect().connect();
+      else if (this.connection) void this.open(this.connection = Symbol());
+    });
+  }
+
   connect(): void {
     if (this.connection) return;
     void this.open(this.connection = Symbol());

@@ -96,6 +96,8 @@ export class ApiClientService {
         } catch (retryErr) {
           err = retryErr;
         }
+        // One form for every failure on the way, whatever sent the request: bluvy-crypto knows it by its status.
+        if (!(err instanceof HttpErrorResponse)) err = new HttpErrorResponse({ status: 0, error: err });
       }
 
       if (ApiClientService.errorCode(err) === 'PDS_ACCESS_REQUIRED') this.pdsAccessLost.set(true);
