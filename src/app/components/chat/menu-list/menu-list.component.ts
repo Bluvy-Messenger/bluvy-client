@@ -28,6 +28,7 @@ export class MenuListComponent implements OnInit {
     { path: ROUTES.profile,               icon: 'person-outline',             label: 'menu.profile' },
     { path: ROUTES.settingsSync,          icon: 'key-outline',                label: 'security.sync' },
     { path: ROUTES.devices,               icon: 'phone-portrait-outline',     label: 'security.section.devices' },
+    { path: ROUTES.settingsLock,          icon: 'lock-closed-outline',        label: 'settings.lock' },
     { path: ROUTES.settingsPrivacy,       icon: 'eye-outline',                label: 'settings.privacy' },
     { path: ROUTES.settingsNotifications, icon: 'notifications-outline',      label: 'settings.notifications' },
     { path: ROUTES.settingsAppearance,    icon: 'color-palette-outline',      label: 'settings.dark_mode' },

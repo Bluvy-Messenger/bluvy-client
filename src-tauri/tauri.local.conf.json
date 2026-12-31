@@ -10,7 +10,7 @@
   },
   "app": {
     "security": {
-      "capabilities": ["default", "local"]
+      "capabilities": ["default", "local", "android"]
     }
   }
 }

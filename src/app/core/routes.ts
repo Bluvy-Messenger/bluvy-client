@@ -23,6 +23,7 @@ export const ROUTES = {
   settingsAppearance: '/settings/appearance',
   settingsLanguage:   '/settings/language',
   settingsNotifications: '/settings/notifications',
+  settingsLock:       '/settings/lock',
   settingsPrivacy:    '/settings/privacy',
   settingsEmbeds:     '/settings/privacy/embeds',
   settingsBadge:      '/settings/privacy/badge',

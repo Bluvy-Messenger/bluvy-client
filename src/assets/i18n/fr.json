@@ -485,5 +485,19 @@
   "conversation.add_confirm": "Ajouter {{name}} au groupe ? Cette personne ne verra pas les messages déjà envoyés. Chaque membre devra l'accepter.",
   "conversation.remove_confirm": "Retirer {{name}} du groupe ? Cette personne garde les messages déjà reçus, mais ne lira pas la suite.",
   "conversation.leave_confirm": "Quitter ce groupe ? Ses messages seront supprimés de vos appareils et de votre sauvegarde. Les autres gardent les leurs.",
-  "contact_detail.confirm_block": "Bloquer {{name}} ? Vous ne pourrez plus vous écrire en privé ni voir si l'autre est en ligne. Dans vos groupes communs, vous continuerez à lire vos messages."
+  "contact_detail.confirm_block": "Bloquer {{name}} ? Vous ne pourrez plus vous écrire en privé ni voir si l'autre est en ligne. Dans vos groupes communs, vous continuerez à lire vos messages.",
+  "settings.lock": "Verrouillage",
+  "lock.locked": "Bluvy est verrouillé",
+  "lock.unlock": "Déverrouiller",
+  "lock.with_passphrase": "Utiliser la phrase secrète",
+  "lock.help": "Après un moment sans activité et à l'ouverture de l'app, vos messages sont cachés jusqu'à ce que vous soyez reconnu : empreinte, visage, code de l'appareil ou clé de sécurité. Les notifications continuent. Cela protège d'une personne qui prend votre appareil, pas d'un logiciel malveillant.",
+  "lock.after": "Verrouiller après",
+  "lock.on": "Activé sur cet appareil.",
+  "lock.now": "Verrouiller maintenant",
+  "lock.turn_on": "Activer avec une empreinte, un visage ou une clé",
+  "lock.turn_off": "Désactiver",
+  "lock.turn_on_with_passphrase": "Activer avec la phrase secrète",
+  "lock.turn_off_with_passphrase": "Désactiver avec la phrase secrète",
+  "lock.refused": "Vous n'avez pas été reconnu. Réessayez, ou utilisez la phrase secrète.",
+  "lock.failed": "La vérification a échoué. Vérifiez votre connexion et réessayez."
 }

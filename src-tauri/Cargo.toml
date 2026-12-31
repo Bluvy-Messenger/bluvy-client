@@ -37,6 +37,7 @@ zbus-secret-service-keyring-store = { version = "2", features = ["crypto-rust"] 
 
 [target.'cfg(target_os = "android")'.dependencies]
 android-native-keyring-store = "2"
+tauri-plugin-biometric = "2"
 
 [profile.release]
 codegen-units = 1

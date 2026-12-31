@@ -1,0 +1,43 @@
+<div class="ss-header">
+  <button class="ss-back ss-back--list" (click)="goBack()" [attr.aria-label]="'common.back' | translate">
+    <ion-icon name="chevron-back-outline"></ion-icon>
+  </button>
+  <h1>{{ 'settings.lock' | translate }}</h1>
+</div>
+
+<ion-content class="ion-padding">
+  <div class="ss-content">
+    <p class="settings-desc">{{ 'lock.help' | translate }}</p>
+
+    <div class="ss-section">
+      <div class="ss-section-title" id="lock-after">{{ 'lock.after' | translate }}</div>
+      <div class="theme-segments" role="radiogroup" aria-labelledby="lock-after">
+        @for (choice of choices; track choice) {
+          <button class="segment-btn" role="radio" [attr.aria-checked]="minutes === choice" [class.segment-btn--active]="minutes === choice" (click)="choose(choice)">
+            {{ choice }} min
+          </button>
+        }
+      </div>
+    </div>
+
+    <form class="pin-page__form" (submit)="withPassphrase($event)">
+      @if (lock.setting()) {
+        <p class="settings-desc" role="status">{{ 'lock.on' | translate }}</p>
+        <button type="button" class="primary-btn" (click)="lock.lock()">{{ 'lock.now' | translate }}</button>
+      }
+      @if (lock.setting() ? lock.canAskSystem() : isSystemReady()) {
+        <button type="button" [class]="lock.setting() ? 'text-btn' : 'primary-btn'" [disabled]="busy" (click)="withSystem()">{{ (lock.setting() ? 'lock.turn_off' : 'lock.turn_on') | translate }}</button>
+      }
+      <div class="form-field">
+        <label class="form-field__label" for="settings-lock-passphrase">{{ 'pin_unlock.placeholder' | translate }}</label>
+        <input id="settings-lock-passphrase" class="form-field__input" type="password" autocomplete="current-password"
+               [value]="passphrase" (input)="passphrase = $any($event.target).value"
+               [attr.aria-invalid]="error ? 'true' : null" [attr.aria-describedby]="error ? 'settings-lock-error' : null" />
+      </div>
+      @if (error) {
+        <p class="form-error" id="settings-lock-error" role="alert">{{ error }}</p>
+      }
+      <button type="submit" class="text-btn" [disabled]="busy || !passphrase">{{ (lock.setting() ? 'lock.turn_off_with_passphrase' : 'lock.turn_on_with_passphrase') | translate }}</button>
+    </form>
+  </div>
+</ion-content>

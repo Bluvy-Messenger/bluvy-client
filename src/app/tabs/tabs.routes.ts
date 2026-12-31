@@ -60,6 +60,12 @@ export const routes: Routes = [
             .then(m => m.SettingsNotificationsPage),
       },
       {
+        path: 'settings/lock',
+        loadComponent: () =>
+          import('../pages/settings-lock/settings-lock.page')
+            .then(m => m.SettingsLockPage),
+      },
+      {
         path: 'settings/privacy',
         loadComponent: () =>
           import('../pages/settings-privacy/settings-privacy.page')

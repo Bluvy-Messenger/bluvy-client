@@ -23,7 +23,7 @@
       }
     ],
     "security": {
-      "capabilities": ["default"]
+      "capabilities": ["default", "android"]
     }
   },
   "plugins": {

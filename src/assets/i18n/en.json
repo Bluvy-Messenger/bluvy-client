@@ -485,5 +485,19 @@
   "conversation.add_confirm": "Add {{name}} to the group? They will not see messages already sent. Each member will have to accept them.",
   "conversation.remove_confirm": "Remove {{name}} from the group? They keep the messages they already received, but will not read what follows.",
   "conversation.leave_confirm": "Leave this group? Its messages will be deleted from your devices and your backup. The others keep theirs.",
-  "contact_detail.confirm_block": "Block {{name}}? You will no longer be able to write to each other privately or see each other online. In groups you share, you will still read each other's messages."
+  "contact_detail.confirm_block": "Block {{name}}? You will no longer be able to write to each other privately or see each other online. In groups you share, you will still read each other's messages.",
+  "settings.lock": "Lock",
+  "lock.locked": "Bluvy is locked",
+  "lock.unlock": "Unlock",
+  "lock.with_passphrase": "Use the passphrase",
+  "lock.help": "After a while without use and when the app opens, your messages are hidden until you are recognised: fingerprint, face, device PIN or security key. Notifications go on. This protects from someone who takes your device, not from malware.",
+  "lock.after": "Lock after",
+  "lock.on": "On for this device.",
+  "lock.now": "Lock now",
+  "lock.turn_on": "Turn on with a fingerprint, face or key",
+  "lock.turn_off": "Turn off",
+  "lock.turn_on_with_passphrase": "Turn on with the passphrase",
+  "lock.turn_off_with_passphrase": "Turn off with the passphrase",
+  "lock.refused": "You were not recognised. Try again, or use the passphrase.",
+  "lock.failed": "The check failed. Verify your connection and try again."
 }
