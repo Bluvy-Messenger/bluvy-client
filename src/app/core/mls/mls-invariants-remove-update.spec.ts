@@ -176,60 +176,31 @@ describe('MLS multi-device invariants — Remove(C) concurrent with Update(B) (S
     }
   }, 300000); // real-crypto 3-member iterations exceed Jasmine's 5s default timeout
 
-  // FINDING (P1 — see the final report for full writeup). Discovered by this
-  // suite, not hypothesized: the very first run of "Ordering D" above (before
-  // converge() was changed to retry) failed with C still listed as a member.
-  // Root cause: mls-membership.service.ts's removeRevokedDeviceFromAllGroups()
-  // lost-race branch resyncs onto the OTHER commit and returns -- it does not
-  // retry the Remove itself. This test reproduces that exact window
-  // deliberately (retryRemove: false) and proves it is not merely an
-  // applicative membership gap: C can actually decrypt real traffic sent
-  // during it, until the reconnect-sweep retry (removeRevokedDeviceLeaves(),
-  // device-provisioning.service.ts) eventually runs.
-  //
-  // C's own local state is deliberately brought current (catchUpMissedCommits)
-  // before the decrypt attempt below -- otherwise a decrypt failure would be
-  // ambiguous between "C was cryptographically excluded" (the property this
-  // test exists to isolate) and "C simply never received the commit"
-  // (an unrelated delivery/session-invalidation question, not a membership
-  // question; a real revoked device's session is normally torn down as well,
-  // but that is a separate, already-covered protection, not this one).
-  it('FINDING: when Remove(C) loses its epoch race to an unrelated commit, C remains a fully capable member (real decrypt succeeds) until the retry runs', async () => {
+  // It used to wait for a later connection: until then C could read everything.
+  // C's own state is brought current first, so that a refusal proves it is out of the
+  // group, and not only that a commit is missing.
+  it('when Remove(C) loses its epoch race to an unrelated commit, C is removed at once all the same', async () => {
     const { backend, a, b, c } = await setupTriad();
 
-    // Force the exact losing ordering: B's commit is posted and wins first,
-    // so A's Remove — built from the same starting epoch — loses when it
-    // posts afterward and resyncs onto B's (unrelated) commit instead.
+    // B's commit is posted first: A's Remove, built from the same epoch, loses.
     await b.membershipSvc.provisionDevice('new-device-b-finding', CONV_ID, USER_B, DEVICE_B);
-    const removeResult = await (async () => {
-      try {
-        await a.membershipSvc.removeRevokedDeviceFromAllGroups(DEVICE_C.id, USER_A, DEVICE_A);
-        return 'fulfilled';
-      } catch (err) {
-        return `rejected: ${String(err)}`;
-      }
-    })();
-    expect(removeResult).toBe('fulfilled'); // resyncs silently, does not throw
+    const epochs: number[] = [];
+    const original = backend.postCommit.bind(backend);
+    backend.postCommit = (async (...args: Parameters<typeof backend.postCommit>) => {
+      epochs.push(args[3]);
+      return original(...args);
+    }) as typeof backend.postCommit;
+    await a.membershipSvc.removeRevokedDeviceFromAllGroups(DEVICE_C.id, USER_A, DEVICE_A);
+    expect(epochs.slice(0, 2)).withContext('the first Remove lost, the second was built after the commit that won').toEqual([1, 2]);
 
-    await converge(a, b, { retryRemove: false }); // deliberately no retry -- the window under test
-    await c.commitSvc.catchUpMissedCommits(CONV_ID, USER_C, DEVICE_C); // isolate membership from delivery
+    await converge(a, b, { retryRemove: false });
+    await c.commitSvc.catchUpMissedCommits(CONV_ID, USER_C, DEVICE_C).catch(() => 0);
 
-    // The gap, stated as an invariant violation: C is still a member...
-    expect(a.memberDeviceIds(CONV_ID)).withContext('C was not actually removed -- Remove lost its race and was never retried').toContain(DEVICE_C.id);
-
-    // ...and — the decisive part — C can ACTUALLY DECRYPT real traffic sent
-    // by a legitimate member during this window. This is not a benign
-    // membership-list staleness: C has full read access to the conversation
-    // for as long as this window lasts.
-    const ciphertext = await b.messageCryptoSvc.encryptMessage(CONV_ID, USER_B, DEVICE_B, 'sent while C is still (wrongly) a member');
-    const decryptedByC = await c.messageCryptoSvc.decryptMessage(CONV_ID, USER_C, DEVICE_C, ciphertext);
-    expect(decryptedByC).withContext('C should not be able to read this, but currently can').toBe('sent while C is still (wrongly) a member');
-
-    // Confirms the window is real but bounded: the documented retry path
-    // (removeRevokedDeviceLeaves() on reconnect) closes it.
-    await converge(a, b, { retryRemove: true });
-    expect(a.memberDeviceIds(CONV_ID)).not.toContain(DEVICE_C.id);
-    await assertCCannotDecryptFutureTraffic(a, c, 'finding-after-retry');
+    for (const device of [a, b]) {
+      expect(device.memberDeviceIds(CONV_ID)).not.toContain(DEVICE_C.id);
+      expect(device.memberDeviceIds(CONV_ID)).toContain('new-device-b-finding');
+    }
+    await assertCCannotDecryptFutureTraffic(a, c, 'after-lost-race');
   });
 
   it('C cannot decrypt even a message sent in the SAME epoch transition that removed it (not just later traffic)', async () => {
