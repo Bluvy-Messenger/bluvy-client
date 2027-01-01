@@ -1,20 +1,12 @@
 import { TestBed } from '@angular/core/testing';
-import {
-  createGroup,
-  encodeGroupState,
-  generateKeyPackage,
-  getCiphersuiteImpl,
-  getCiphersuiteFromName,
-  defaultCryptoProvider,
-  defaultCapabilities,
-  defaultLifetime,
-} from 'ts-mls';
+import { clientStateEncoder, createGroup, defaultCredentialTypes, encode, generateKeyPackage, getCiphersuiteImpl } from 'ts-mls';
+import { contextOf } from './testing/mls-multidevice-harness';
 import { MlsCryptoContextService } from './mls-crypto-context.service';
 
 const CIPHERSUITE_NAME = 'MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519' as const;
 
 async function getCs() {
-  return getCiphersuiteImpl(getCiphersuiteFromName(CIPHERSUITE_NAME), defaultCryptoProvider);
+  return getCiphersuiteImpl(CIPHERSUITE_NAME);
 }
 
 describe('MlsCryptoContextService', () => {
@@ -29,11 +21,11 @@ describe('MlsCryptoContextService', () => {
     it('round-trips a real MLS group state and exposes the seeded member', async () => {
       const cs = await getCs();
       const identity = 'did:plc:alice#device-a1';
-      const credential = { credentialType: 'basic' as const, identity: new TextEncoder().encode(identity) };
-      const kp = await generateKeyPackage(credential, defaultCapabilities(), defaultLifetime, [], cs);
+      const credential = { credentialType: defaultCredentialTypes.basic, identity: new TextEncoder().encode(identity) };
+      const kp = await generateKeyPackage({ credential: credential, cipherSuite: cs });
       const groupId = new TextEncoder().encode('conv-1');
-      const state = await createGroup(groupId, kp.publicPackage, kp.privatePackage, [], cs);
-      const stateB64 = service.bytesToBase64(encodeGroupState(state));
+      const state = await createGroup({ context: contextOf(cs), groupId, keyPackage: kp.publicPackage, privateKeyPackage: kp.privatePackage });
+      const stateB64 = service.bytesToBase64(encode(clientStateEncoder, state));
 
       const restored = service.restoreClientState(stateB64);
 
@@ -83,8 +75,8 @@ describe('MlsCryptoContextService', () => {
   describe('serializePrivatePackage', () => {
     it('base64-encodes each private key field losslessly', async () => {
       const cs = await getCs();
-      const credential = { credentialType: 'basic' as const, identity: new TextEncoder().encode('did:plc:alice#device-a1') };
-      const kp = await generateKeyPackage(credential, defaultCapabilities(), defaultLifetime, [], cs);
+      const credential = { credentialType: defaultCredentialTypes.basic, identity: new TextEncoder().encode('did:plc:alice#device-a1') };
+      const kp = await generateKeyPackage({ credential: credential, cipherSuite: cs });
 
       const serialized = service.serializePrivatePackage(kp.privatePackage);
 

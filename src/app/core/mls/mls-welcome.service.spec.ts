@@ -1,16 +1,17 @@
 import { TestBed } from '@angular/core/testing';
 import {
-  createGroup,
   createCommit,
+  createGroup,
+  defaultCredentialTypes,
+  defaultProposalTypes,
+  encode,
   generateKeyPackage,
   getCiphersuiteImpl,
-  getCiphersuiteFromName,
-  defaultCryptoProvider,
-  defaultCapabilities,
-  defaultLifetime,
-  encodeMlsMessage,
+  mlsMessageEncoder,
   type ProposalAdd,
+  type KeyPackage,
 } from 'ts-mls';
+import { contextOf } from './testing/mls-multidevice-harness';
 import { MlsWelcomeService } from './mls-welcome.service';
 import { MlsRepository } from './mls.repository';
 import { MlsStateStorageService } from './mls-state-storage.service';
@@ -21,7 +22,7 @@ import type { StoredMlsState } from './mls.types';
 const CIPHERSUITE_NAME = 'MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519' as const;
 
 async function getCs() {
-  return getCiphersuiteImpl(getCiphersuiteFromName(CIPHERSUITE_NAME), defaultCryptoProvider);
+  return getCiphersuiteImpl(CIPHERSUITE_NAME);
 }
 
 function bytesToBase64(bytes: Uint8Array): string {
@@ -105,26 +106,17 @@ describe('MlsWelcomeService', () => {
     it('does NOT ack the Welcome when no local key package matches, so the durable retry can still recover it', async () => {
       const cs = await getCs();
       const founderIdentity = 'did:plc:alice#device-founder';
-      const kpFounder = await generateKeyPackage(
-        { credentialType: 'basic' as const, identity: new TextEncoder().encode(founderIdentity) },
-        defaultCapabilities(), defaultLifetime, [], cs,
-      );
+      const kpFounder = await generateKeyPackage({ credential: { credentialType: defaultCredentialTypes.basic, identity: new TextEncoder().encode(founderIdentity) }, cipherSuite: cs });
       const groupId = new TextEncoder().encode(CONV_ID);
-      const stateFounder = await createGroup(groupId, kpFounder.publicPackage, kpFounder.privatePackage, [], cs);
+      const stateFounder = await createGroup({ context: contextOf(cs), groupId, keyPackage: kpFounder.publicPackage, privateKeyPackage: kpFounder.privatePackage });
 
       const joinerIdentity = `${USER.did}#${DEVICE.id}`;
-      const kpJoiner = await generateKeyPackage(
-        { credentialType: 'basic' as const, identity: new TextEncoder().encode(joinerIdentity) },
-        defaultCapabilities(), defaultLifetime, [], cs,
-      );
-      const addJoiner: ProposalAdd = { proposalType: 'add', add: { keyPackage: kpJoiner.publicPackage } };
-      const commit = await createCommit(
-        { state: stateFounder, cipherSuite: cs },
-        { extraProposals: [addJoiner], wireAsPublicMessage: true, ratchetTreeExtension: true },
-      );
+      const kpJoiner = await generateKeyPackage({ credential: { credentialType: defaultCredentialTypes.basic, identity: new TextEncoder().encode(joinerIdentity) }, cipherSuite: cs });
+      const addJoiner: ProposalAdd = { proposalType: defaultProposalTypes.add, add: { keyPackage: kpJoiner.publicPackage } };
+      const commit = await createCommit({ context: contextOf(cs), state: stateFounder, extraProposals: [addJoiner], wireAsPublicMessage: true, ratchetTreeExtension: true });
       if (!commit.welcome) throw new Error('test fixture: expected a welcome');
 
-      const welcomeB64 = bytesToBase64(encodeMlsMessage({ version: 'mls10', wireformat: 'mls_welcome', welcome: commit.welcome }));
+      const welcomeB64 = bytesToBase64(encode(mlsMessageEncoder, commit.welcome));
 
       // Local state has NO key packages at all -- guarantees the "no matching
       // KP" branch deterministically, without needing to fabricate a specific

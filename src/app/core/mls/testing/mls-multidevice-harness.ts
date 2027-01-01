@@ -1,31 +1,31 @@
 import { Injector } from '@angular/core';
 import {
-  createGroup,
+  clientStateDecoder,
+  clientStateEncoder,
   createCommit,
-  joinGroup,
+  createGroup,
+  decode,
+  defaultCredentialTypes,
+  defaultProposalTypes,
+  encode,
   generateKeyPackage,
   getCiphersuiteImpl,
-  getCiphersuiteFromName,
-  defaultCryptoProvider,
-  defaultCapabilities,
-  defaultLifetime,
-  defaultAuthenticationService,
-  defaultKeyPackageEqualityConfig,
-  defaultKeyRetentionConfig,
-  defaultLifetimeConfig,
-  defaultPaddingConfig,
-  emptyPskIndex,
-  encodeGroupState,
-  decodeGroupState,
-  decodeMlsMessage,
-  encodeMlsMessage,
-  type ClientConfig,
+  getGroupMembers,
+  joinGroup,
+  mlsMessageDecoder,
+  mlsMessageEncoder,
+  nodeTypes,
+  protocolVersions,
+  unsafeTestingAuthenticationService,
+  wireformats,
+  type CiphersuiteImpl,
   type ClientState,
-  type KeyPackage,
+  type LeafNode,
+  type MlsContext,
   type PrivateKeyPackage,
   type ProposalAdd,
+  type KeyPackage,
 } from 'ts-mls';
-import { getGroupMembers } from 'ts-mls/clientState.js';
 import { ApiClientService } from '../../infrastructure/api-client.service';
 import { MlsRepository } from '../mls.repository';
 import { MlsStateStorageService } from '../mls-state-storage.service';
@@ -98,8 +98,20 @@ export class EpochGapError extends Error {
   }
 }
 
+// Credentials without proof, as MlsCryptoContextService accepts them when no identity is set.
+export function contextOf(cipherSuite: CiphersuiteImpl): MlsContext {
+  return { cipherSuite, authService: unsafeTestingAuthenticationService };
+}
+
+// The true index in the tree, blank leaves included.
+export function leafIndexOf(state: ClientState, leaf: LeafNode): number {
+  const index = state.ratchetTree.findIndex(node => node?.nodeType === nodeTypes.leaf && node.leaf === leaf);
+  if (index < 0) throw new Error('harness: leaf not in the tree');
+  return index / 2;
+}
+
 export async function getCs() {
-  return getCiphersuiteImpl(getCiphersuiteFromName(CIPHERSUITE_NAME), defaultCryptoProvider);
+  return getCiphersuiteImpl(CIPHERSUITE_NAME);
 }
 
 // Caches the private half of the most recently generated key package per
@@ -115,10 +127,10 @@ export async function generateDeviceIdentityKeyPackage(deviceId: string, did: st
   const cs = await getCs();
   // Production's identity format: membership lookups read the "#deviceId"
   // suffix, and openKeyPackage() refuses a key package naming another user.
-  const credential = { credentialType: 'basic' as const, identity: new TextEncoder().encode(`${did}#${deviceId}`) };
-  const kp = await generateKeyPackage(credential, defaultCapabilities(), defaultLifetime, [], cs);
+  const credential = { credentialType: defaultCredentialTypes.basic, identity: new TextEncoder().encode(`${did}#${deviceId}`) };
+  const kp = await generateKeyPackage({ credential: credential, cipherSuite: cs });
   privateKeyPackageCache.set(deviceId, kp);
-  const keyPackageB64 = bytesToBase64(encodeMlsMessage({ version: 'mls10', wireformat: 'mls_key_package', keyPackage: kp.publicPackage }));
+  const keyPackageB64 = bytesToBase64(encode(mlsMessageEncoder, { version: protocolVersions.mls10, wireformat: wireformats.mls_key_package, keyPackage: kp.publicPackage }));
   return { keyPackage: keyPackageB64, deviceId };
 }
 
@@ -502,6 +514,14 @@ export class Device {
     this.storage.seed(this.scope, { ...existing, pendingReprovisions });
   }
 
+  // The commit this device built and the state it leads to: commitGroup() keeps them in
+  // the same write as the marker, as no device can apply its own commit from the server.
+  seedOwnCommit(conversationId: string, commit: string, stateB64: string): void {
+    const existing = this.storage.raw(this.scope);
+    if (!existing) throw new Error('harness: seedOwnCommit requires existing state -- call seedGroupState first');
+    this.storage.seed(this.scope, { ...existing, ownCommits: { ...(existing.ownCommits ?? {}), [conversationId]: { commit, stateB64 } } });
+  }
+
   getPendingReprovision(conversationId: string): PendingReprovisionRecord | undefined {
     return this.storage.raw(this.scope)?.pendingReprovisions?.[conversationId];
   }
@@ -554,13 +574,13 @@ export class Device {
 
     const cs = await getCs();
     const welcomeBytes = base64ToBytes(item.welcome);
-    const decoded = decodeMlsMessage(welcomeBytes, 0)?.[0];
-    if (!decoded || decoded.wireformat !== 'mls_welcome') {
+    const decoded = decode(mlsMessageDecoder, welcomeBytes);
+    if (!decoded || decoded.wireformat !== wireformats.mls_welcome) {
       throw new Error('harness: pending item is not a valid Welcome');
     }
 
-    const joinedState = await joinGroup(decoded.welcome, cachedKp.publicPackage, cachedKp.privatePackage, emptyPskIndex, cs);
-    this.seedGroupState(conversationId, bytesToBase64(encodeGroupState(joinedState)));
+    const joinedState = await joinGroup({ context: contextOf(cs), welcome: decoded.welcome, keyPackage: cachedKp.publicPackage, privateKeys: cachedKp.privatePackage });
+    this.seedGroupState(conversationId, bytesToBase64(encode(clientStateEncoder, joinedState)));
     this.backend.ackWelcome(this.device.id, item.id);
   }
 
@@ -582,8 +602,8 @@ export class Device {
     if (!cachedKp) {
       throw new Error(`harness: no cached private key package for device ${this.device.id} -- was it ever generated via generateDeviceIdentityKeyPackage?`);
     }
-    const serializedKeyPackage = bytesToBase64(encodeMlsMessage({
-      version: 'mls10', wireformat: 'mls_key_package', keyPackage: cachedKp.publicPackage,
+    const serializedKeyPackage = bytesToBase64(encode(mlsMessageEncoder, {
+      version: protocolVersions.mls10, wireformat: wireformats.mls_key_package, keyPackage: cachedKp.publicPackage,
     }));
     const record: StoredKeyPackageRecord = {
       serverId:             null,
@@ -620,24 +640,16 @@ export class Device {
   memberDeviceIds(conversationId: string): string[] {
     const dec = new TextDecoder();
     return getGroupMembers(this.getClientState(conversationId))
-      .filter(m => m.credential.credentialType === 'basic')
+      .filter(m => m.credential.credentialType === defaultCredentialTypes.basic)
       .map(m => dec.decode((m.credential as { identity: Uint8Array }).identity))
       .map(identity => identity.split('#').pop() ?? identity);
   }
 }
 
 export function restoreClientStateB64(base64: string): ClientState {
-  const decoded = decodeGroupState(base64ToBytes(base64), 0);
-  if (!decoded) throw new Error('harness: failed to decode group state');
-  const [groupState] = decoded;
-  const clientConfig: ClientConfig = {
-    keyRetentionConfig:       { ...defaultKeyRetentionConfig, retainKeysForEpochs: 50 },
-    lifetimeConfig:           defaultLifetimeConfig,
-    keyPackageEqualityConfig: defaultKeyPackageEqualityConfig,
-    paddingConfig:            defaultPaddingConfig,
-    authService:              defaultAuthenticationService,
-  };
-  return { ...groupState, clientConfig };
+  const state = decode(clientStateDecoder, base64ToBytes(base64));
+  if (!state) throw new Error('test fixture: failed to decode group state');
+  return state;
 }
 
 export function baseState(user: UserProfile, device: DeviceInfo, groupStates: Record<string, string>): StoredMlsState {
@@ -678,32 +690,29 @@ export function baseState(user: UserProfile, device: DeviceInfo, groupStates: Re
 export async function makeGroup(conversationId: string, backend: FakeMlsBackend, founder: Device, joiners: Device[]): Promise<void> {
   const cs = await getCs();
 
-  const founderCred = { credentialType: 'basic' as const, identity: new TextEncoder().encode(`${founder.user.did}#${founder.device.id}`) };
-  const founderKp = await generateKeyPackage(founderCred, defaultCapabilities(), defaultLifetime, [], cs);
+  const founderCred = { credentialType: defaultCredentialTypes.basic, identity: new TextEncoder().encode(`${founder.user.did}#${founder.device.id}`) };
+  const founderKp = await generateKeyPackage({ credential: founderCred, cipherSuite: cs });
   const groupId = new TextEncoder().encode(conversationId);
-  const state0 = await createGroup(groupId, founderKp.publicPackage, founderKp.privatePackage, [], cs);
+  const state0 = await createGroup({ context: contextOf(cs), groupId, keyPackage: founderKp.publicPackage, privateKeyPackage: founderKp.privatePackage });
 
-  const joinerKPs: Array<{ publicPackage: unknown; privatePackage: PrivateKeyPackage }> = [];
+  const joinerKPs: Array<{ publicPackage: KeyPackage; privatePackage: PrivateKeyPackage }> = [];
   for (const joiner of joiners) {
-    const cred = { credentialType: 'basic' as const, identity: new TextEncoder().encode(`${joiner.user.did}#${joiner.device.id}`) };
-    const kp = await generateKeyPackage(cred, defaultCapabilities(), defaultLifetime, [], cs);
+    const cred = { credentialType: defaultCredentialTypes.basic, identity: new TextEncoder().encode(`${joiner.user.did}#${joiner.device.id}`) };
+    const kp = await generateKeyPackage({ credential: cred, cipherSuite: cs });
     joinerKPs.push(kp);
   }
 
-  const addProposals: ProposalAdd[] = joinerKPs.map(kp => ({ proposalType: 'add', add: { keyPackage: kp.publicPackage as never } }));
-  const { newState, welcome, commit } = await createCommit(
-    { state: state0, cipherSuite: cs },
-    { extraProposals: addProposals, wireAsPublicMessage: true, ratchetTreeExtension: true },
-  );
+  const addProposals: ProposalAdd[] = joinerKPs.map(kp => ({ proposalType: defaultProposalTypes.add, add: { keyPackage: kp.publicPackage } }));
+  const { newState, welcome, commit } = await createCommit({ context: contextOf(cs), state: state0, extraProposals: addProposals, wireAsPublicMessage: true, ratchetTreeExtension: true });
   if (!welcome) throw new Error('harness: expected a welcome when adding joiners');
 
-  await backend.postCommit(conversationId, founder.device.id, bytesToBase64(encodeMlsMessage(commit)), 0);
+  await backend.postCommit(conversationId, founder.device.id, bytesToBase64(encode(mlsMessageEncoder, commit)), 0);
 
-  founder.seedGroupState(conversationId, bytesToBase64(encodeGroupState(newState)));
+  founder.seedGroupState(conversationId, bytesToBase64(encode(clientStateEncoder, newState)));
 
   for (let i = 0; i < joiners.length; i++) {
     const kp = joinerKPs[i]!;
-    const joinedState = await joinGroup(welcome, kp.publicPackage as never, kp.privatePackage, emptyPskIndex, cs);
-    joiners[i]!.seedGroupState(conversationId, bytesToBase64(encodeGroupState(joinedState)));
+    const joinedState = await joinGroup({ context: contextOf(cs), welcome: welcome.welcome, keyPackage: kp.publicPackage, privateKeys: kp.privatePackage });
+    joiners[i]!.seedGroupState(conversationId, bytesToBase64(encode(clientStateEncoder, joinedState)));
   }
 }

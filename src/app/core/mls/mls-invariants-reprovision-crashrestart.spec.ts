@@ -1,12 +1,19 @@
 import {
-  createCommit, decodeMlsMessage, encodeGroupState, type ProposalAdd,
+  clientStateEncoder,
+  createCommit,
+  decode,
+  defaultProposalTypes,
+  encode,
+  getGroupMembers,
+  mlsMessageDecoder,
+  mlsMessageEncoder,
+  wireformats,
+  type ProposalAdd,
 } from 'ts-mls';
-import { getGroupMembers } from 'ts-mls/clientState.js';
-import { findLeafIndex } from 'ts-mls/ratchetTree.js';
+import { isLeafOf } from 'bluvy-crypto';
 import {
   FakeMlsBackend, Device, makeGroup, getCs, bytesToBase64, base64ToBytes,
-  generateDeviceIdentityKeyPackage,
-} from './testing/mls-multidevice-harness';
+  generateDeviceIdentityKeyPackage, contextOf, leafIndexOf } from './testing/mls-multidevice-harness';
 import type { UserProfile } from '../auth/auth.types';
 import type { DeviceInfo } from '../device/device.types';
 import type { PendingRemovalRecord, PendingReprovisionRecord } from './mls.types';
@@ -60,29 +67,26 @@ async function simulateOptimisticRemoveAddWithMarker(a: Device, conversationId: 
   const previousEpoch = Number(clientState.groupContext.epoch);
   const previousStateB64 = a.getGroupStateB64(conversationId)!;
   const members = getGroupMembers(clientState);
-  const dec = new TextDecoder();
   const targetMember = members.find((m: ReturnType<typeof getGroupMembers>[number]) =>
-    m.credential.credentialType === 'basic' && dec.decode(m.credential.identity).endsWith(`#${staleDeviceId}`));
+    isLeafOf(m, staleDeviceId));
   if (!targetMember) throw new Error('harness: stale device not found');
-  const leafIndex = findLeafIndex(clientState.ratchetTree, targetMember);
+  const leafIndex = leafIndexOf(clientState, targetMember);
   if (leafIndex === undefined) throw new Error('harness: leaf not found');
 
   const kp = await generateDeviceIdentityKeyPackage(staleDeviceId, a.user.did);
-  const decodedKP = decodeMlsMessage(base64ToBytes(kp.keyPackage), 0)?.[0];
-  if (!decodedKP || decodedKP.wireformat !== 'mls_key_package') throw new Error('harness: bad key package');
+  const decodedKP = decode(mlsMessageDecoder, base64ToBytes(kp.keyPackage));
+  if (!decodedKP || decodedKP.wireformat !== wireformats.mls_key_package) throw new Error('harness: bad key package');
 
-  const removeProposal = { proposalType: 'remove' as const, remove: { removed: leafIndex } };
-  const addProposal: ProposalAdd = { proposalType: 'add', add: { keyPackage: decodedKP.keyPackage } };
-  const { newState } = await createCommit(
-    { state: clientState, cipherSuite: cs },
-    { extraProposals: [removeProposal, addProposal], wireAsPublicMessage: true, ratchetTreeExtension: true },
-  );
+  const removeProposal = { proposalType: defaultProposalTypes.remove, remove: { removed: leafIndex } };
+  const addProposal: ProposalAdd = { proposalType: defaultProposalTypes.add, add: { keyPackage: decodedKP.keyPackage } };
+  const { newState, commit } = await createCommit({ context: contextOf(cs), state: clientState, extraProposals: [removeProposal, addProposal], wireAsPublicMessage: true, ratchetTreeExtension: true });
   const newEpoch = Number(newState.groupContext.epoch);
-  const newStateB64 = bytesToBase64(encodeGroupState(newState));
+  const newStateB64 = bytesToBase64(encode(clientStateEncoder, newState));
 
   a.seedGroupState(conversationId, newStateB64);
   const marker: PendingReprovisionRecord = { staleDeviceId, previousEpoch, previousStateB64, newEpoch };
   a.seedPendingReprovision(conversationId, marker);
+  a.seedOwnCommit(conversationId, bytesToBase64(encode(mlsMessageEncoder, commit)), newStateB64);
 
   return { previousEpoch, newEpoch, previousStateB64 };
 }
@@ -202,27 +206,23 @@ describe('P1 CRASH/RESTART FIX -- reprovisionLostStateDevice() pendingReprovisio
       const previousEpoch = Number(clientState.groupContext.epoch);
       const previousStateB64 = a.getGroupStateB64(CONV_ID)!;
       const members = getGroupMembers(clientState);
-      const dec = new TextDecoder();
       const targetMember = members.find((m: ReturnType<typeof getGroupMembers>[number]) =>
-        m.credential.credentialType === 'basic' && dec.decode(m.credential.identity).endsWith(`#${DEVICE_D.id}`))!;
-      const leafIndex = findLeafIndex(clientState.ratchetTree, targetMember)!;
+        isLeafOf(m, DEVICE_D.id))!;
+      const leafIndex = leafIndexOf(clientState, targetMember)!;
       const kp = await generateDeviceIdentityKeyPackage(DEVICE_D.id, a.user.did);
-      const decodedKP = decodeMlsMessage(base64ToBytes(kp.keyPackage), 0)?.[0];
-      if (!decodedKP || decodedKP.wireformat !== 'mls_key_package') throw new Error('bad kp');
-      const removeProposal = { proposalType: 'remove' as const, remove: { removed: leafIndex } };
-      const addProposal: ProposalAdd = { proposalType: 'add', add: { keyPackage: decodedKP.keyPackage } };
-      const { newState, welcome, commit } = await createCommit(
-        { state: clientState, cipherSuite: cs },
-        { extraProposals: [removeProposal, addProposal], wireAsPublicMessage: true, ratchetTreeExtension: true },
-      );
+      const decodedKP = decode(mlsMessageDecoder, base64ToBytes(kp.keyPackage));
+      if (!decodedKP || decodedKP.wireformat !== wireformats.mls_key_package) throw new Error('bad kp');
+      const removeProposal = { proposalType: defaultProposalTypes.remove, remove: { removed: leafIndex } };
+      const addProposal: ProposalAdd = { proposalType: defaultProposalTypes.add, add: { keyPackage: decodedKP.keyPackage } };
+      const { newState, welcome, commit } = await createCommit({ context: contextOf(cs), state: clientState, extraProposals: [removeProposal, addProposal], wireAsPublicMessage: true, ratchetTreeExtension: true });
       const newEpoch = Number(newState.groupContext.epoch);
-      const newStateB64 = bytesToBase64(encodeGroupState(newState));
-      const { encodeMlsMessage } = await import('ts-mls');
-      const commitB64 = bytesToBase64(encodeMlsMessage(commit));
-      const welcomeB64 = bytesToBase64(encodeMlsMessage({ version: 'mls10' as const, wireformat: 'mls_welcome' as const, welcome: welcome! }));
+      const newStateB64 = bytesToBase64(encode(clientStateEncoder, newState));
+      const commitB64 = bytesToBase64(encode(mlsMessageEncoder, commit));
+      const welcomeB64 = bytesToBase64(encode(mlsMessageEncoder, welcome!));
 
       a.seedGroupState(CONV_ID, newStateB64);
       a.seedPendingReprovision(CONV_ID, { staleDeviceId: DEVICE_D.id, previousEpoch, previousStateB64, newEpoch });
+      a.seedOwnCommit(CONV_ID, commitB64, newStateB64);
       // The server DID receive and store it (Case B) -- crash happens
       // before A ever learns this.
       await backend.postCommit(CONV_ID, DEVICE_A.id, commitB64, previousEpoch, [{ targetDeviceId: DEVICE_D.id, welcome: welcomeB64 }]);
@@ -413,8 +413,8 @@ describe('P1 CRASH/RESTART FIX -- reprovisionLostStateDevice() pendingReprovisio
       // B independently revokes D outright (unrelated to A's crashed
       // reprovision attempt, which never reached the server).
       await b.membershipSvc.removeRevokedDeviceFromAllGroups(DEVICE_D.id, USER_B, DEVICE_B);
-      // Refused for now: B's key renewal follows B's Remove, not A's phantom commit. Recovery goes back and applies both.
-      await expectAsync(a.commitSvc.catchUpMissedCommits(CONV_ID, USER_A, DEVICE_A)).toBeRejected();
+      // Nothing newer than A's phantom commit on the server: recovery goes back and applies B's Remove.
+      expect(await a.commitSvc.catchUpMissedCommits(CONV_ID, USER_A, DEVICE_A)).toBe(0);
 
       const a2 = restartDevice(backend, USER_A, DEVICE_A, a);
       await a2.membershipSvc.recoverPendingReprovisions(USER_A, DEVICE_A);

@@ -1,6 +1,4 @@
-import { acceptAll, decodeMlsMessage, emptyPskIndex, processPublicMessage, type ClientState } from 'ts-mls';
-import { initializeEpoch } from 'ts-mls/keySchedule.js';
-import { FakeMlsBackend, Device, makeGroup, getCs, base64ToBytes } from './testing/mls-multidevice-harness';
+import { FakeMlsBackend, Device, makeGroup } from './testing/mls-multidevice-harness';
 import type { UserProfile } from '../auth/auth.types';
 import type { DeviceInfo } from '../device/device.types';
 
@@ -64,19 +62,20 @@ describe('MLS multi-device invariants — key renewal (real ts-mls crypto)', () 
   });
 
   it('a removed device cannot compute the keys used after its removal', async () => {
-    const removed = laptop.getClientState(CONV);
+    const before = laptop.getGroupStateB64(CONV)!;
     await phone.membershipSvc.removeRevokedDeviceFromAllGroups(LAPTOP.id, ALICE, PHONE);
-    expect(phone.epoch(CONV)).toBe(3); // the removal, then new keys
+    expect(phone.epoch(CONV)).toBe(2); // the removal brings new keys by itself
     await catchUp(bob);
+    const message = await send(phone, 'without the laptop');
+    expect(await read(bob, message)).toBe('without the laptop');
 
-    // Everything it can know: its last secrets and the public commits, the group context included.
-    const cs = await getCs(), zeros = () => new Uint8Array(cs.kdf.size);
-    const afterRemoval = await contextAfterRemoval(removed, backend.getCommits(CONV)[1]!.commit);
-    const guess = await initializeEpoch(removed.keySchedule.initSecret, zeros(), afterRemoval, zeros(), cs.kdf);
-    const next  = await initializeEpoch(guess.keySchedule.initSecret, zeros(), phone.getClientState(CONV).groupContext, zeros(), cs.kdf);
-    expect(next.keySchedule.exporterSecret).not.toEqual(phone.getClientState(CONV).keySchedule.exporterSecret);
-    expect(phone.getClientState(CONV).keySchedule.exporterSecret).toEqual(bob.getClientState(CONV).keySchedule.exporterSecret);
-    expect(await read(bob, await send(phone, 'without the laptop'))).toBe('without the laptop');
+    // With all it can have: its last state, then what the public commit makes of it.
+    await expectAsync(read(laptop, message)).toBeRejected();
+    await catchUp(laptop).catch(() => 0);
+    await expectAsync(read(laptop, message)).toBeRejected();
+    expect(laptop.getClientState(CONV).keySchedule.exporterSecret).not.toEqual(phone.getClientState(CONV).keySchedule.exporterSecret);
+    laptop.seedGroupState(CONV, before);
+    await expectAsync(read(laptop, message)).toBeRejected();
   });
 
   it('loses no message sent while the keys change', async () => {
@@ -154,10 +153,3 @@ describe('MLS multi-device invariants — key renewal (real ts-mls crypto)', () 
     expect(backend.isLocked(CONV)).toBeTrue();
   });
 });
-
-// The group context a removed device rebuilds from the public removal commit: a member's view of it is the same.
-async function contextAfterRemoval(removed: ClientState, commitB64: string) {
-  const decoded = decodeMlsMessage(base64ToBytes(commitB64), 0)![0];
-  if (decoded.wireformat !== 'mls_public_message') throw new Error('unexpected commit');
-  return (await processPublicMessage(removed, decoded.publicMessage, emptyPskIndex, await getCs(), acceptAll)).newState.groupContext;
-}
