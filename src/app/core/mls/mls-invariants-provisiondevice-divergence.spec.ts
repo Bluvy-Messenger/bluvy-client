@@ -1,10 +1,17 @@
 import {
-  createCommit, decodeMlsMessage, encodeGroupState, type ProposalAdd,
+  clientStateEncoder,
+  createCommit,
+  decode,
+  defaultProposalTypes,
+  encode,
+  mlsMessageDecoder,
+  wireformats,
+  type ClientState,
+  type ProposalAdd,
 } from 'ts-mls';
 import {
   FakeMlsBackend, Device, makeGroup, getCs, bytesToBase64, base64ToBytes,
-  generateDeviceIdentityKeyPackage,
-} from './testing/mls-multidevice-harness';
+  generateDeviceIdentityKeyPackage, contextOf } from './testing/mls-multidevice-harness';
 import type { UserProfile } from '../auth/auth.types';
 import type { DeviceInfo } from '../device/device.types';
 
@@ -100,14 +107,11 @@ async function simulateOptimisticWriteOnly(a: Device, conversationId: string, ne
   const cs = await getCs();
   const clientState = a.getClientState(conversationId);
   const kp = await generateDeviceIdentityKeyPackage(newDeviceId, a.user.did);
-  const decodedKP = decodeMlsMessage(base64ToBytes(kp.keyPackage), 0)?.[0];
-  if (!decodedKP || decodedKP.wireformat !== 'mls_key_package') throw new Error('harness: bad key package');
-  const addProposal: ProposalAdd = { proposalType: 'add', add: { keyPackage: decodedKP.keyPackage } };
-  const { newState } = await createCommit(
-    { state: clientState, cipherSuite: cs },
-    { extraProposals: [addProposal], wireAsPublicMessage: true, ratchetTreeExtension: true },
-  );
-  a.seedGroupState(conversationId, bytesToBase64(encodeGroupState(newState)));
+  const decodedKP = decode(mlsMessageDecoder, base64ToBytes(kp.keyPackage));
+  if (!decodedKP || decodedKP.wireformat !== wireformats.mls_key_package) throw new Error('harness: bad key package');
+  const addProposal: ProposalAdd = { proposalType: defaultProposalTypes.add, add: { keyPackage: decodedKP.keyPackage } };
+  const { newState } = await createCommit({ context: contextOf(cs), state: clientState, extraProposals: [addProposal], wireAsPublicMessage: true, ratchetTreeExtension: true });
+  a.seedGroupState(conversationId, bytesToBase64(encode(clientStateEncoder, newState)));
 }
 
 describe('P1 FIX — provisionDevice() client/server reconciliation after network failure', () => {

@@ -1,7 +1,14 @@
-import { createCommit, encodeGroupState, encodeMlsMessage } from 'ts-mls';
-import { getGroupMembers } from 'ts-mls/clientState.js';
-import { findLeafIndex } from 'ts-mls/ratchetTree.js';
-import { FakeMlsBackend, Device, makeGroup, getCs, bytesToBase64 } from './testing/mls-multidevice-harness';
+import {
+  clientStateEncoder,
+  createCommit,
+  decode,
+  defaultProposalTypes,
+  encode,
+  getGroupMembers,
+  mlsMessageEncoder,
+} from 'ts-mls';
+import { isLeafOf } from 'bluvy-crypto';
+import { FakeMlsBackend, Device, makeGroup, getCs, bytesToBase64, contextOf, leafIndexOf } from './testing/mls-multidevice-harness';
 import type { UserProfile } from '../auth/auth.types';
 import type { DeviceInfo } from '../device/device.types';
 import type { PendingRemovalRecord } from './mls.types';
@@ -39,24 +46,21 @@ async function simulateOptimisticRemoveWithMarker(a: Device, conversationId: str
   const previousEpoch = Number(clientState.groupContext.epoch);
   const previousStateB64 = a.getGroupStateB64(conversationId)!;
   const members = getGroupMembers(clientState);
-  const dec = new TextDecoder();
   const targetMember = members.find((m: ReturnType<typeof getGroupMembers>[number]) =>
-    m.credential.credentialType === 'basic' && dec.decode(m.credential.identity).endsWith(`#${revokedDeviceId}`));
+    isLeafOf(m, revokedDeviceId));
   if (!targetMember) throw new Error('harness: revoked device not found');
-  const leafIndex = findLeafIndex(clientState.ratchetTree, targetMember);
+  const leafIndex = leafIndexOf(clientState, targetMember);
   if (leafIndex === undefined) throw new Error('harness: leaf not found');
 
-  const removeProposal = { proposalType: 'remove' as const, remove: { removed: leafIndex } };
-  const { newState } = await createCommit(
-    { state: clientState, cipherSuite: cs },
-    { extraProposals: [removeProposal], wireAsPublicMessage: true, ratchetTreeExtension: true },
-  );
+  const removeProposal = { proposalType: defaultProposalTypes.remove, remove: { removed: leafIndex } };
+  const { newState, commit } = await createCommit({ context: contextOf(cs), state: clientState, extraProposals: [removeProposal], wireAsPublicMessage: true, ratchetTreeExtension: true });
   const newEpoch = Number(newState.groupContext.epoch);
-  const newStateB64 = bytesToBase64(encodeGroupState(newState));
+  const newStateB64 = bytesToBase64(encode(clientStateEncoder, newState));
 
   a.seedGroupState(conversationId, newStateB64);
   const marker: PendingRemovalRecord = { revokedDeviceId, previousEpoch, previousStateB64, newEpoch };
   a.seedPendingRemoval(conversationId, marker);
+  a.seedOwnCommit(conversationId, bytesToBase64(encode(mlsMessageEncoder, commit)), newStateB64);
 
   return { previousEpoch, newEpoch, previousStateB64 };
 }
@@ -81,7 +85,7 @@ describe('P0 CRASH/RESTART FIX -- removeRevokedDeviceFromAllGroups() pendingRemo
     let markerSeenDuringPostCommit: PendingRemovalRecord | undefined;
     const original = backend.postCommit.bind(backend);
     backend.postCommit = (async (...args: Parameters<typeof backend.postCommit>) => {
-      markerSeenDuringPostCommit ??= a.getPendingRemoval(CONV_ID); // the first one: the key renewal that follows has its own
+      markerSeenDuringPostCommit ??= a.getPendingRemoval(CONV_ID);
       return original(...args);
     }) as typeof backend.postCommit;
 
@@ -121,7 +125,7 @@ describe('P0 CRASH/RESTART FIX -- removeRevokedDeviceFromAllGroups() pendingRemo
       await a2.membershipSvc.removeRevokedDeviceFromAllGroups(DEVICE_C.id, USER_A, DEVICE_A);
       expect(a2.memberDeviceIds(CONV_ID)).not.toContain(DEVICE_C.id);
       const applied = await b.commitSvc.catchUpMissedCommits(CONV_ID, USER_B, DEVICE_B);
-      expect(applied).toBe(2); // the Remove and the key renewal
+      expect(applied).toBe(1); // the Remove, which brings new keys
       expect(b.memberDeviceIds(CONV_ID).sort()).toEqual(a2.memberDeviceIds(CONV_ID).sort());
     });
 
@@ -183,22 +187,19 @@ describe('P0 CRASH/RESTART FIX -- removeRevokedDeviceFromAllGroups() pendingRemo
       const N = Number(clientState.groupContext.epoch);
       const previousStateB64 = a.getGroupStateB64(CONV_ID)!;
       const members = getGroupMembers(clientState);
-      const dec = new TextDecoder();
       const targetMember = members.find((m: ReturnType<typeof getGroupMembers>[number]) =>
-        m.credential.credentialType === 'basic' && dec.decode(m.credential.identity).endsWith(`#${DEVICE_C.id}`))!;
-      const leafIndex = findLeafIndex(clientState.ratchetTree, targetMember)!;
-      const removeProposal = { proposalType: 'remove' as const, remove: { removed: leafIndex } };
-      const { newState, commit } = await createCommit(
-        { state: clientState, cipherSuite: cs },
-        { extraProposals: [removeProposal], wireAsPublicMessage: true, ratchetTreeExtension: true },
-      );
+        isLeafOf(m, DEVICE_C.id))!;
+      const leafIndex = leafIndexOf(clientState, targetMember)!;
+      const removeProposal = { proposalType: defaultProposalTypes.remove, remove: { removed: leafIndex } };
+      const { newState, commit } = await createCommit({ context: contextOf(cs), state: clientState, extraProposals: [removeProposal], wireAsPublicMessage: true, ratchetTreeExtension: true });
       const newEpoch = Number(newState.groupContext.epoch);
-      const newStateB64 = bytesToBase64(encodeGroupState(newState));
-      const commitB64 = bytesToBase64(encodeMlsMessage(commit));
+      const newStateB64 = bytesToBase64(encode(clientStateEncoder, newState));
+      const commitB64 = bytesToBase64(encode(mlsMessageEncoder, commit));
 
       a.seedGroupState(CONV_ID, newStateB64);
       const marker: PendingRemovalRecord = { revokedDeviceId: DEVICE_C.id, previousEpoch: N, previousStateB64, newEpoch };
       a.seedPendingRemoval(CONV_ID, marker);
+      a.seedOwnCommit(CONV_ID, commitB64, newStateB64);
       // Server DID receive and store it (Case B) -- crash happens before A ever learns this.
       await a.backend.postCommit(CONV_ID, DEVICE_A.id, commitB64, N);
 
@@ -263,19 +264,18 @@ describe('P0 CRASH/RESTART FIX -- removeRevokedDeviceFromAllGroups() pendingRemo
         const N = Number(clientState.groupContext.epoch);
         const previousStateB64 = a.getGroupStateB64(CONV_ID)!;
         const members = getGroupMembers(clientState);
-        const dec = new TextDecoder();
         const targetMember = members.find((m: ReturnType<typeof getGroupMembers>[number]) =>
-          m.credential.credentialType === 'basic' && dec.decode(m.credential.identity).endsWith(`#device-c-caseb-${i}`))!;
-        const leafIndex = findLeafIndex(clientState.ratchetTree, targetMember)!;
-        const removeProposal = { proposalType: 'remove' as const, remove: { removed: leafIndex } };
-        const { newState, commit } = await createCommit(
-          { state: clientState, cipherSuite: cs },
-          { extraProposals: [removeProposal], wireAsPublicMessage: true, ratchetTreeExtension: true },
-        );
+          isLeafOf(m, `device-c-caseb-${i}`))!;
+        const leafIndex = leafIndexOf(clientState, targetMember)!;
+        const removeProposal = { proposalType: defaultProposalTypes.remove, remove: { removed: leafIndex } };
+        const { newState, commit } = await createCommit({ context: contextOf(cs), state: clientState, extraProposals: [removeProposal], wireAsPublicMessage: true, ratchetTreeExtension: true });
         const newEpoch = Number(newState.groupContext.epoch);
-        a.seedGroupState(CONV_ID, bytesToBase64(encodeGroupState(newState)));
+        const newStateB64 = bytesToBase64(encode(clientStateEncoder, newState));
+        const commitB64 = bytesToBase64(encode(mlsMessageEncoder, commit));
+        a.seedGroupState(CONV_ID, newStateB64);
         a.seedPendingRemoval(CONV_ID, { revokedDeviceId: `device-c-caseb-${i}`, previousEpoch: N, previousStateB64, newEpoch });
-        await backend.postCommit(CONV_ID, DEVICE_A.id, bytesToBase64(encodeMlsMessage(commit)), N);
+        a.seedOwnCommit(CONV_ID, commitB64, newStateB64);
+        await backend.postCommit(CONV_ID, DEVICE_A.id, commitB64, N);
 
         const a2 = restartDevice(backend, USER_A, DEVICE_A, a);
         await a2.membershipSvc.recoverPendingRemovals(USER_A, DEVICE_A);
@@ -435,8 +435,8 @@ describe('P0 CRASH/RESTART FIX -- removeRevokedDeviceFromAllGroups() pendingRemo
 
       await simulateOptimisticRemoveWithMarker(a, CONV_ID, DEVICE_C.id); // A's crashed attempt targeting C
       await b.membershipSvc.removeRevokedDeviceFromAllGroups('device-e1', USER_B, DEVICE_B); // B independently, genuinely revokes E
-      // Refused for now: B's key renewal follows B's Remove, not A's phantom one. Recovery goes back and applies both.
-      await expectAsync(a.commitSvc.catchUpMissedCommits(CONV_ID, USER_A, DEVICE_A)).toBeRejected();
+      // Nothing newer than A's phantom one on the server: recovery goes back and applies B's Remove.
+      expect(await a.commitSvc.catchUpMissedCommits(CONV_ID, USER_A, DEVICE_A)).toBe(0);
 
       const a2 = restartDevice(backend, USER_A, DEVICE_A, a);
       await a2.membershipSvc.recoverPendingRemovals(USER_A, DEVICE_A);
@@ -527,7 +527,7 @@ describe('P0 CRASH/RESTART FIX -- removeRevokedDeviceFromAllGroups() pendingRemo
     await a2.membershipSvc.recoverPendingRemovals(USER_A, DEVICE_A); // Case A rollback
     await a2.membershipSvc.removeRevokedDeviceFromAllGroups(DEVICE_C.id, USER_A, DEVICE_A); // real retry
 
-    expect(backend.getCommits(CONV_ID).length).withContext('one Remove and its key renewal for the whole sequence').toBe(commitsBefore + 2);
+    expect(backend.getCommits(CONV_ID).length).withContext('one Remove for the whole sequence').toBe(commitsBefore + 1);
     expect(a2.memberDeviceIds(CONV_ID).filter(id => id === DEVICE_C.id).length).toBe(0);
     expect(a2.memberDeviceIds(CONV_ID).sort()).toEqual([DEVICE_A.id, DEVICE_B.id].sort());
   });

@@ -7,6 +7,7 @@ import { PushNotifications } from '@capacitor/push-notifications';
 import { NavController } from '@ionic/angular/standalone';
 import { ApiClientService } from '../infrastructure/api-client.service';
 import { TokenRepository } from '../infrastructure/token.repository';
+import { AccountIdentityService } from '../identity/account-identity.service';
 import { AuthService } from '../auth/auth.service';
 import { ROUTES } from '../routes';
 import { KeyPackageService } from '../mls/key-package/key-package.service';
@@ -20,6 +21,7 @@ export class PushNotificationService {
   private readonly authSvc   = inject(AuthService);
   private readonly navCtrl   = inject(NavController);
   private readonly kpSvc     = inject(KeyPackageService);
+  private readonly identitySvc = inject(AccountIdentityService);
 
   async initialize(): Promise<void> {
     if (!Capacitor.isNativePlatform()) {
@@ -91,7 +93,7 @@ export class PushNotificationService {
       if (data && data['type'] === 'refill_key_packages') {
         const user = this.authSvc.currentUser();
         const device = this.authSvc.currentDevice();
-        if (user && device) {
+        if (user && device && this.identitySvc.current()) {
           void this.kpSvc.ensureKeyPackagePool(user.did, device.id);
         }
       }

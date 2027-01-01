@@ -1,12 +1,18 @@
 import {
-  createCommit, decodeMlsMessage, encodeGroupState, type ProposalAdd,
+  clientStateEncoder, contentTypes, proposalOrRefTypes,
+  createCommit,
+  decode,
+  defaultProposalTypes,
+  encode,
+  getGroupMembers,
+  mlsMessageDecoder,
+  wireformats,
+  type ProposalAdd,
 } from 'ts-mls';
-import { getGroupMembers } from 'ts-mls/clientState.js';
-import { findLeafIndex } from 'ts-mls/ratchetTree.js';
+import { isLeafOf } from 'bluvy-crypto';
 import {
   FakeMlsBackend, Device, makeGroup, getCs, bytesToBase64, base64ToBytes,
-  generateDeviceIdentityKeyPackage,
-} from './testing/mls-multidevice-harness';
+  generateDeviceIdentityKeyPackage, contextOf, leafIndexOf } from './testing/mls-multidevice-harness';
 import type { UserProfile } from '../auth/auth.types';
 import type { DeviceInfo } from '../device/device.types';
 
@@ -73,24 +79,20 @@ async function simulateOptimisticRemoveAddOnly(a: Device, conversationId: string
   const cs = await getCs();
   const clientState = a.getClientState(conversationId);
   const members = getGroupMembers(clientState);
-  const dec = new TextDecoder();
   const targetMember = members.find((m: ReturnType<typeof getGroupMembers>[number]) =>
-    m.credential.credentialType === 'basic' && dec.decode(m.credential.identity).endsWith(`#${staleDeviceId}`));
+    isLeafOf(m, staleDeviceId));
   if (!targetMember) throw new Error('harness: stale device not found');
-  const leafIndex = findLeafIndex(clientState.ratchetTree, targetMember);
+  const leafIndex = leafIndexOf(clientState, targetMember);
   if (leafIndex === undefined) throw new Error('harness: leaf not found');
 
   const kp = await generateDeviceIdentityKeyPackage(staleDeviceId, a.user.did);
-  const decodedKP = decodeMlsMessage(base64ToBytes(kp.keyPackage), 0)?.[0];
-  if (!decodedKP || decodedKP.wireformat !== 'mls_key_package') throw new Error('harness: bad key package');
+  const decodedKP = decode(mlsMessageDecoder, base64ToBytes(kp.keyPackage));
+  if (!decodedKP || decodedKP.wireformat !== wireformats.mls_key_package) throw new Error('harness: bad key package');
 
-  const removeProposal = { proposalType: 'remove' as const, remove: { removed: leafIndex } };
-  const addProposal: ProposalAdd = { proposalType: 'add', add: { keyPackage: decodedKP.keyPackage } };
-  const { newState } = await createCommit(
-    { state: clientState, cipherSuite: cs },
-    { extraProposals: [removeProposal, addProposal], wireAsPublicMessage: true, ratchetTreeExtension: true },
-  );
-  a.seedGroupState(conversationId, bytesToBase64(encodeGroupState(newState)));
+  const removeProposal = { proposalType: defaultProposalTypes.remove, remove: { removed: leafIndex } };
+  const addProposal: ProposalAdd = { proposalType: defaultProposalTypes.add, add: { keyPackage: decodedKP.keyPackage } };
+  const { newState } = await createCommit({ context: contextOf(cs), state: clientState, extraProposals: [removeProposal, addProposal], wireAsPublicMessage: true, ratchetTreeExtension: true });
+  a.seedGroupState(conversationId, bytesToBase64(encode(clientStateEncoder, newState)));
 }
 
 describe('P1-A FIX — reprovisionLostStateDevice() client/server reconciliation after network failure', () => {
@@ -123,13 +125,13 @@ describe('P1-A FIX — reprovisionLostStateDevice() client/server reconciliation
     await a.membershipSvc.reprovisionLostStateDevice(DEVICE_D.id, CONV_ID, USER_A, DEVICE_A);
 
     const commitRow = backend.getCommits(CONV_ID).find(c => c.senderDeviceId === DEVICE_A.id && c.epoch === 1)!;
-    const decoded = decodeMlsMessage(base64ToBytes(commitRow.commit), 0)?.[0];
-    if (!decoded || decoded.wireformat !== 'mls_public_message') throw new Error('bad wireformat');
+    const decoded = decode(mlsMessageDecoder, base64ToBytes(commitRow.commit));
+    if (!decoded || decoded.wireformat !== wireformats.mls_public_message) throw new Error('bad wireformat');
     const commitContent = decoded.publicMessage.content;
-    if (commitContent.contentType !== 'commit') throw new Error('not a commit');
-    const proposalTypes = commitContent.commit.proposals.map((p) => p.proposalOrRefType === 'proposal' ? p.proposal.proposalType : 'by-ref');
+    if (commitContent.contentType !== contentTypes.commit) throw new Error('not a commit');
+    const proposalTypes = commitContent.commit.proposals.map((p) => p.proposalOrRefType === proposalOrRefTypes.proposal ? p.proposal.proposalType : 'by-ref');
 
-    expect(proposalTypes.sort()).toEqual(['add', 'remove']);
+    expect(proposalTypes.sort()).toEqual([defaultProposalTypes.add, defaultProposalTypes.remove]);
   });
 
   // ── Section 3: Case A -- reconciliation now repairs it inline ───────────

@@ -1,28 +1,22 @@
 import { TestBed } from '@angular/core/testing';
 import {
-  createGroup,
+  clientStateDecoder,
+  clientStateEncoder,
   createCommit,
-  joinGroup,
+  createGroup,
+  decode,
+  defaultCredentialTypes,
+  defaultProposalTypes,
+  encode,
   generateKeyPackage,
   getCiphersuiteImpl,
-  getCiphersuiteFromName,
-  defaultCryptoProvider,
-  defaultCapabilities,
-  defaultLifetime,
-  defaultAuthenticationService,
-  defaultKeyPackageEqualityConfig,
-  defaultKeyRetentionConfig,
-  defaultLifetimeConfig,
-  defaultPaddingConfig,
-  emptyPskIndex,
-  encodeGroupState,
-  decodeGroupState,
-  encodeMlsMessage,
-  type ClientConfig,
+  getGroupMembers,
+  joinGroup,
+  mlsMessageEncoder,
   type ClientState,
   type ProposalAdd,
 } from 'ts-mls';
-import { getGroupMembers } from 'ts-mls/clientState.js';
+import { contextOf } from './testing/mls-multidevice-harness';
 import { MlsCommitService } from './mls-commit.service';
 import { MlsRepository } from './mls.repository';
 import { MlsStateStorageService } from './mls-state-storage.service';
@@ -33,7 +27,7 @@ import type { StoredMlsState } from './mls.types';
 const CIPHERSUITE_NAME = 'MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519' as const;
 
 async function getCs() {
-  return getCiphersuiteImpl(getCiphersuiteFromName(CIPHERSUITE_NAME), defaultCryptoProvider);
+  return getCiphersuiteImpl(CIPHERSUITE_NAME);
 }
 
 function bytesToBase64(bytes: Uint8Array): string {
@@ -50,23 +44,15 @@ function base64ToBytes(value: string): Uint8Array {
 }
 
 function restoreClientState(base64: string): ClientState {
-  const decoded = decodeGroupState(base64ToBytes(base64), 0);
-  if (!decoded) throw new Error('test fixture: failed to decode group state');
-  const [groupState] = decoded;
-  const clientConfig: ClientConfig = {
-    keyRetentionConfig:       { ...defaultKeyRetentionConfig, retainKeysForEpochs: 50 },
-    lifetimeConfig:           defaultLifetimeConfig,
-    keyPackageEqualityConfig: defaultKeyPackageEqualityConfig,
-    paddingConfig:            defaultPaddingConfig,
-    authService:              defaultAuthenticationService,
-  };
-  return { ...groupState, clientConfig };
+  const state = decode(clientStateDecoder, base64ToBytes(base64));
+  if (!state) throw new Error('test fixture: failed to decode group state');
+  return state;
 }
 
 function memberIdentities(base64: string): string[] {
   const dec = new TextDecoder();
   return getGroupMembers(restoreClientState(base64))
-    .filter(m => m.credential.credentialType === 'basic')
+    .filter(m => m.credential.credentialType === defaultCredentialTypes.basic)
     .map(m => dec.decode((m.credential as { identity: Uint8Array }).identity));
 }
 
@@ -149,24 +135,21 @@ describe('MlsCommitService — applyCommit epoch guard (Root Cause #1)', () => {
     const identityC = 'did:plc:alice#device-a2';
 
     // Device A creates the group (epoch 0) and adds device B via the founding commit (epoch 0 -> 1).
-    const credA = { credentialType: 'basic' as const, identity: new TextEncoder().encode(identityA) };
-    const kpA   = await generateKeyPackage(credA, defaultCapabilities(), defaultLifetime, [], cs);
+    const credA = { credentialType: defaultCredentialTypes.basic, identity: new TextEncoder().encode(identityA) };
+    const kpA   = await generateKeyPackage({ credential: credA, cipherSuite: cs });
     const groupId = new TextEncoder().encode(CONV_ID);
-    const stateA0 = await createGroup(groupId, kpA.publicPackage, kpA.privatePackage, [], cs);
+    const stateA0 = await createGroup({ context: contextOf(cs), groupId, keyPackage: kpA.publicPackage, privateKeyPackage: kpA.privatePackage });
 
-    const credB = { credentialType: 'basic' as const, identity: new TextEncoder().encode(identityB) };
-    const kpB   = await generateKeyPackage(credB, defaultCapabilities(), defaultLifetime, [], cs);
-    const addB: ProposalAdd = { proposalType: 'add', add: { keyPackage: kpB.publicPackage } };
-    const commit1 = await createCommit(
-      { state: stateA0, cipherSuite: cs },
-      { extraProposals: [addB], wireAsPublicMessage: true, ratchetTreeExtension: true },
-    );
+    const credB = { credentialType: defaultCredentialTypes.basic, identity: new TextEncoder().encode(identityB) };
+    const kpB   = await generateKeyPackage({ credential: credB, cipherSuite: cs });
+    const addB: ProposalAdd = { proposalType: defaultProposalTypes.add, add: { keyPackage: kpB.publicPackage } };
+    const commit1 = await createCommit({ context: contextOf(cs), state: stateA0, extraProposals: [addB], wireAsPublicMessage: true, ratchetTreeExtension: true });
     if (!commit1.welcome) throw new Error('test fixture: expected a welcome for the founding add');
 
     // Device B joins via a genuine real Welcome -- this is B's authentic ClientState, not a stand-in.
-    const bStateAfterJoin = await joinGroup(commit1.welcome, kpB.publicPackage, kpB.privatePackage, emptyPskIndex, cs);
+    const bStateAfterJoin = await joinGroup({ context: contextOf(cs), welcome: commit1.welcome.welcome, keyPackage: kpB.publicPackage, privateKeys: kpB.privatePackage });
     expect(Number(bStateAfterJoin.groupContext.epoch)).toBe(1); // matches AUDIT_03's captured trace step [5]
-    fakeStorage.seed(SCOPE, baseState({ [CONV_ID]: bytesToBase64(encodeGroupState(bStateAfterJoin)) }));
+    fakeStorage.seed(SCOPE, baseState({ [CONV_ID]: bytesToBase64(encode(clientStateEncoder, bStateAfterJoin)) }));
 
     // Device A (already at epoch 1, from commit1.newState) now adds a third device -- commit#2, built
     // exactly as provisionDevice does: read currentEpoch from the PRE-commit state.
@@ -174,14 +157,11 @@ describe('MlsCommitService — applyCommit epoch guard (Root Cause #1)', () => {
     const postedEpoch = Number(stateA1.groupContext.epoch); // == 1
     expect(postedEpoch).toBe(1); // the boundary case this test targets: equals B's current epoch exactly
 
-    const credC = { credentialType: 'basic' as const, identity: new TextEncoder().encode(identityC) };
-    const kpC   = await generateKeyPackage(credC, defaultCapabilities(), defaultLifetime, [], cs);
-    const addC: ProposalAdd = { proposalType: 'add', add: { keyPackage: kpC.publicPackage } };
-    const commit2 = await createCommit(
-      { state: stateA1, cipherSuite: cs },
-      { extraProposals: [addC], wireAsPublicMessage: true, ratchetTreeExtension: true },
-    );
-    const commit2B64 = bytesToBase64(encodeMlsMessage(commit2.commit));
+    const credC = { credentialType: defaultCredentialTypes.basic, identity: new TextEncoder().encode(identityC) };
+    const kpC   = await generateKeyPackage({ credential: credC, cipherSuite: cs });
+    const addC: ProposalAdd = { proposalType: defaultProposalTypes.add, add: { keyPackage: kpC.publicPackage } };
+    const commit2 = await createCommit({ context: contextOf(cs), state: stateA1, extraProposals: [addC], wireAsPublicMessage: true, ratchetTreeExtension: true });
+    const commit2B64 = bytesToBase64(encode(mlsMessageEncoder, commit2.commit));
 
     // Device B receives commit#2 exactly as app.component.ts's mls:commit handler delivers it.
     await service.processIncomingCommit(CONV_ID, commit2B64, postedEpoch, USER, DEVICE);
@@ -206,34 +186,28 @@ describe('MlsCommitService — applyCommit epoch guard (Root Cause #1)', () => {
     const identityA = 'did:plc:alice#device-a1';
     const identityB = `${USER.did}#${DEVICE.id}`;
 
-    const credA = { credentialType: 'basic' as const, identity: new TextEncoder().encode(identityA) };
-    const kpA   = await generateKeyPackage(credA, defaultCapabilities(), defaultLifetime, [], cs);
+    const credA = { credentialType: defaultCredentialTypes.basic, identity: new TextEncoder().encode(identityA) };
+    const kpA   = await generateKeyPackage({ credential: credA, cipherSuite: cs });
     const groupId = new TextEncoder().encode(CONV_ID);
-    const stateA0 = await createGroup(groupId, kpA.publicPackage, kpA.privatePackage, [], cs);
+    const stateA0 = await createGroup({ context: contextOf(cs), groupId, keyPackage: kpA.publicPackage, privateKeyPackage: kpA.privatePackage });
 
-    const credB = { credentialType: 'basic' as const, identity: new TextEncoder().encode(identityB) };
-    const kpB   = await generateKeyPackage(credB, defaultCapabilities(), defaultLifetime, [], cs);
-    const addB: ProposalAdd = { proposalType: 'add', add: { keyPackage: kpB.publicPackage } };
-    const commit1 = await createCommit(
-      { state: stateA0, cipherSuite: cs },
-      { extraProposals: [addB], wireAsPublicMessage: true, ratchetTreeExtension: true },
-    );
+    const credB = { credentialType: defaultCredentialTypes.basic, identity: new TextEncoder().encode(identityB) };
+    const kpB   = await generateKeyPackage({ credential: credB, cipherSuite: cs });
+    const addB: ProposalAdd = { proposalType: defaultProposalTypes.add, add: { keyPackage: kpB.publicPackage } };
+    const commit1 = await createCommit({ context: contextOf(cs), state: stateA0, extraProposals: [addB], wireAsPublicMessage: true, ratchetTreeExtension: true });
     if (!commit1.welcome) throw new Error('test fixture: expected a welcome for the founding add');
 
-    const bStateAfterJoin = await joinGroup(commit1.welcome, kpB.publicPackage, kpB.privatePackage, emptyPskIndex, cs);
-    fakeStorage.seed(SCOPE, baseState({ [CONV_ID]: bytesToBase64(encodeGroupState(bStateAfterJoin)) }));
+    const bStateAfterJoin = await joinGroup({ context: contextOf(cs), welcome: commit1.welcome.welcome, keyPackage: kpB.publicPackage, privateKeys: kpB.privatePackage });
+    fakeStorage.seed(SCOPE, baseState({ [CONV_ID]: bytesToBase64(encode(clientStateEncoder, bStateAfterJoin)) }));
 
     const stateA1 = commit1.newState;
     const postedEpoch = Number(stateA1.groupContext.epoch); // == 1
     const identityC = 'did:plc:alice#device-a2';
-    const credC = { credentialType: 'basic' as const, identity: new TextEncoder().encode(identityC) };
-    const kpC   = await generateKeyPackage(credC, defaultCapabilities(), defaultLifetime, [], cs);
-    const addC: ProposalAdd = { proposalType: 'add', add: { keyPackage: kpC.publicPackage } };
-    const commit2 = await createCommit(
-      { state: stateA1, cipherSuite: cs },
-      { extraProposals: [addC], wireAsPublicMessage: true, ratchetTreeExtension: true },
-    );
-    const commit2B64 = bytesToBase64(encodeMlsMessage(commit2.commit));
+    const credC = { credentialType: defaultCredentialTypes.basic, identity: new TextEncoder().encode(identityC) };
+    const kpC   = await generateKeyPackage({ credential: credC, cipherSuite: cs });
+    const addC: ProposalAdd = { proposalType: defaultProposalTypes.add, add: { keyPackage: kpC.publicPackage } };
+    const commit2 = await createCommit({ context: contextOf(cs), state: stateA1, extraProposals: [addC], wireAsPublicMessage: true, ratchetTreeExtension: true });
+    const commit2B64 = bytesToBase64(encode(mlsMessageEncoder, commit2.commit));
 
     // Apply commit#2 once, genuinely advancing B to epoch 2.
     await service.processIncomingCommit(CONV_ID, commit2B64, postedEpoch, USER, DEVICE);
@@ -260,42 +234,33 @@ describe('MlsCommitService — applyCommit epoch guard (Root Cause #1)', () => {
     const identityC = 'did:plc:alice#device-a2';
     const identityD = 'did:plc:alice#device-a3';
 
-    const credA = { credentialType: 'basic' as const, identity: new TextEncoder().encode(identityA) };
-    const kpA   = await generateKeyPackage(credA, defaultCapabilities(), defaultLifetime, [], cs);
+    const credA = { credentialType: defaultCredentialTypes.basic, identity: new TextEncoder().encode(identityA) };
+    const kpA   = await generateKeyPackage({ credential: credA, cipherSuite: cs });
     const groupId = new TextEncoder().encode(CONV_ID);
-    const stateA0 = await createGroup(groupId, kpA.publicPackage, kpA.privatePackage, [], cs);
+    const stateA0 = await createGroup({ context: contextOf(cs), groupId, keyPackage: kpA.publicPackage, privateKeyPackage: kpA.privatePackage });
 
-    const credB = { credentialType: 'basic' as const, identity: new TextEncoder().encode(identityB) };
-    const kpB   = await generateKeyPackage(credB, defaultCapabilities(), defaultLifetime, [], cs);
-    const addB: ProposalAdd = { proposalType: 'add', add: { keyPackage: kpB.publicPackage } };
-    const commit1 = await createCommit(
-      { state: stateA0, cipherSuite: cs },
-      { extraProposals: [addB], wireAsPublicMessage: true, ratchetTreeExtension: true },
-    );
+    const credB = { credentialType: defaultCredentialTypes.basic, identity: new TextEncoder().encode(identityB) };
+    const kpB   = await generateKeyPackage({ credential: credB, cipherSuite: cs });
+    const addB: ProposalAdd = { proposalType: defaultProposalTypes.add, add: { keyPackage: kpB.publicPackage } };
+    const commit1 = await createCommit({ context: contextOf(cs), state: stateA0, extraProposals: [addB], wireAsPublicMessage: true, ratchetTreeExtension: true });
     if (!commit1.welcome) throw new Error('test fixture: expected a welcome for the founding add');
-    const bStateAfterJoin = await joinGroup(commit1.welcome, kpB.publicPackage, kpB.privatePackage, emptyPskIndex, cs);
-    fakeStorage.seed(SCOPE, baseState({ [CONV_ID]: bytesToBase64(encodeGroupState(bStateAfterJoin)) }));
+    const bStateAfterJoin = await joinGroup({ context: contextOf(cs), welcome: commit1.welcome.welcome, keyPackage: kpB.publicPackage, privateKeys: kpB.privatePackage });
+    fakeStorage.seed(SCOPE, baseState({ [CONV_ID]: bytesToBase64(encode(clientStateEncoder, bStateAfterJoin)) }));
 
     // Commit#2 (epoch 1 -> 2): B never receives/applies this one -- simulates
     // a missed commit (e.g. dropped socket event, brief disconnect).
-    const credC = { credentialType: 'basic' as const, identity: new TextEncoder().encode(identityC) };
-    const kpC   = await generateKeyPackage(credC, defaultCapabilities(), defaultLifetime, [], cs);
-    const addC: ProposalAdd = { proposalType: 'add', add: { keyPackage: kpC.publicPackage } };
-    const commit2 = await createCommit(
-      { state: commit1.newState, cipherSuite: cs },
-      { extraProposals: [addC], wireAsPublicMessage: true, ratchetTreeExtension: true },
-    );
+    const credC = { credentialType: defaultCredentialTypes.basic, identity: new TextEncoder().encode(identityC) };
+    const kpC   = await generateKeyPackage({ credential: credC, cipherSuite: cs });
+    const addC: ProposalAdd = { proposalType: defaultProposalTypes.add, add: { keyPackage: kpC.publicPackage } };
+    const commit2 = await createCommit({ context: contextOf(cs), state: commit1.newState, extraProposals: [addC], wireAsPublicMessage: true, ratchetTreeExtension: true });
 
     // Commit#3 (epoch 2 -> 3): B receives THIS one directly, skipping commit#2
     // entirely -- declared epoch (2) > B's local epoch (1).
-    const credD = { credentialType: 'basic' as const, identity: new TextEncoder().encode(identityD) };
-    const kpD   = await generateKeyPackage(credD, defaultCapabilities(), defaultLifetime, [], cs);
-    const addD: ProposalAdd = { proposalType: 'add', add: { keyPackage: kpD.publicPackage } };
-    const commit3 = await createCommit(
-      { state: commit2.newState, cipherSuite: cs },
-      { extraProposals: [addD], wireAsPublicMessage: true, ratchetTreeExtension: true },
-    );
-    const commit3B64 = bytesToBase64(encodeMlsMessage(commit3.commit));
+    const credD = { credentialType: defaultCredentialTypes.basic, identity: new TextEncoder().encode(identityD) };
+    const kpD   = await generateKeyPackage({ credential: credD, cipherSuite: cs });
+    const addD: ProposalAdd = { proposalType: defaultProposalTypes.add, add: { keyPackage: kpD.publicPackage } };
+    const commit3 = await createCommit({ context: contextOf(cs), state: commit2.newState, extraProposals: [addD], wireAsPublicMessage: true, ratchetTreeExtension: true });
+    const commit3B64 = bytesToBase64(encode(mlsMessageEncoder, commit3.commit));
     const postedEpoch3 = Number(commit2.newState.groupContext.epoch); // == 2
 
     await expectAsync(

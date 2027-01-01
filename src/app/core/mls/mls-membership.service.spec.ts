@@ -1,28 +1,25 @@
 import { TestBed } from '@angular/core/testing';
 import { HttpErrorResponse } from '@angular/common/http';
 import {
-  createGroup,
+  clientStateDecoder,
+  clientStateEncoder,
   createCommit,
+  createGroup,
+  decode,
+  defaultCredentialTypes,
+  defaultProposalTypes,
+  encode,
   generateKeyPackage,
   getCiphersuiteImpl,
-  getCiphersuiteFromName,
-  defaultCryptoProvider,
-  defaultCapabilities,
-  defaultLifetime,
-  defaultAuthenticationService,
-  defaultKeyPackageEqualityConfig,
-  defaultKeyRetentionConfig,
-  defaultLifetimeConfig,
-  defaultPaddingConfig,
-  encodeGroupState,
-  decodeGroupState,
-  encodeMlsMessage,
-  decodeMlsMessage,
-  type ClientConfig,
+  getGroupMembers,
+  mlsMessageDecoder,
+  mlsMessageEncoder,
+  protocolVersions,
+  wireformats,
   type ClientState,
   type ProposalAdd,
 } from 'ts-mls';
-import { getGroupMembers } from 'ts-mls/clientState.js';
+import { contextOf } from './testing/mls-multidevice-harness';
 import { MlsMembershipService } from './mls-membership.service';
 import { MlsCommitService } from './mls-commit.service';
 import { MlsRepository } from './mls.repository';
@@ -45,7 +42,7 @@ import type { StoredMlsState } from './mls.types';
 const CIPHERSUITE_NAME = 'MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519' as const;
 
 async function getCs() {
-  return getCiphersuiteImpl(getCiphersuiteFromName(CIPHERSUITE_NAME), defaultCryptoProvider);
+  return getCiphersuiteImpl(CIPHERSUITE_NAME);
 }
 
 function bytesToBase64(bytes: Uint8Array): string {
@@ -64,41 +61,33 @@ function base64ToBytes(value: string): Uint8Array {
 // Mirrors MlsCryptoContextService's restoreClientState() exactly, so tests
 // can inspect group state (membership) the same way production code does.
 function restoreClientState(base64: string): ClientState {
-  const decoded = decodeGroupState(base64ToBytes(base64), 0);
-  if (!decoded) throw new Error('test fixture: failed to decode group state');
-  const [groupState] = decoded;
-  const clientConfig: ClientConfig = {
-    keyRetentionConfig:       { ...defaultKeyRetentionConfig, retainKeysForEpochs: 50 },
-    lifetimeConfig:           defaultLifetimeConfig,
-    keyPackageEqualityConfig: defaultKeyPackageEqualityConfig,
-    paddingConfig:            defaultPaddingConfig,
-    authService:              defaultAuthenticationService,
-  };
-  return { ...groupState, clientConfig };
+  const state = decode(clientStateDecoder, base64ToBytes(base64));
+  if (!state) throw new Error('test fixture: failed to decode group state');
+  return state;
 }
 
 function memberIdentities(base64: string): string[] {
   const dec = new TextDecoder();
   return getGroupMembers(restoreClientState(base64))
-    .filter(m => m.credential.credentialType === 'basic')
+    .filter(m => m.credential.credentialType === defaultCredentialTypes.basic)
     .map(m => dec.decode((m.credential as { identity: Uint8Array }).identity));
 }
 
 async function makeKeyPackageB64(identity: string, cs: Awaited<ReturnType<typeof getCs>>): Promise<string> {
-  const credential = { credentialType: 'basic' as const, identity: new TextEncoder().encode(identity) };
-  const kp = await generateKeyPackage(credential, defaultCapabilities(), defaultLifetime, [], cs);
-  return bytesToBase64(encodeMlsMessage({ version: 'mls10', wireformat: 'mls_key_package', keyPackage: kp.publicPackage }));
+  const credential = { credentialType: defaultCredentialTypes.basic, identity: new TextEncoder().encode(identity) };
+  const kp = await generateKeyPackage({ credential: credential, cipherSuite: cs });
+  return bytesToBase64(encode(mlsMessageEncoder, { version: protocolVersions.mls10, wireformat: wireformats.mls_key_package, keyPackage: kp.publicPackage }));
 }
 
 // Creates a fresh 1-member MLS group (just `identity`), matching exactly how
 // MlsService.ensureGroupReady() creates a group for the initiator.
 async function makeInitialGroup(convId: string, identity: string) {
   const cs = await getCs();
-  const credential = { credentialType: 'basic' as const, identity: new TextEncoder().encode(identity) };
-  const kp = await generateKeyPackage(credential, defaultCapabilities(), defaultLifetime, [], cs);
+  const credential = { credentialType: defaultCredentialTypes.basic, identity: new TextEncoder().encode(identity) };
+  const kp = await generateKeyPackage({ credential: credential, cipherSuite: cs });
   const groupId = new TextEncoder().encode(convId);
-  const state = await createGroup(groupId, kp.publicPackage, kp.privatePackage, [], cs);
-  return { cs, stateB64: bytesToBase64(encodeGroupState(state)) };
+  const state = await createGroup({ context: contextOf(cs), groupId, keyPackage: kp.publicPackage, privateKeyPackage: kp.privatePackage });
+  return { cs, stateB64: bytesToBase64(encode(clientStateEncoder, state)) };
 }
 
 // Builds a valid Add commit from `stateB64` at its current epoch — used to
@@ -107,16 +96,13 @@ async function makeInitialGroup(convId: string, identity: string) {
 async function commitAdd(stateB64: string, cs: Awaited<ReturnType<typeof getCs>>, newIdentity: string) {
   const clientState = restoreClientState(stateB64);
   const kpB64 = await makeKeyPackageB64(newIdentity, cs);
-  const decodedKP = decodeMlsMessage(base64ToBytes(kpB64), 0)?.[0];
-  if (!decodedKP || decodedKP.wireformat !== 'mls_key_package') throw new Error('test fixture: bad key package');
-  const addProposal: ProposalAdd = { proposalType: 'add', add: { keyPackage: decodedKP.keyPackage } };
-  const { newState, commit } = await createCommit(
-    { state: clientState, cipherSuite: cs },
-    { extraProposals: [addProposal], wireAsPublicMessage: true, ratchetTreeExtension: true },
-  );
+  const decodedKP = decode(mlsMessageDecoder, base64ToBytes(kpB64));
+  if (!decodedKP || decodedKP.wireformat !== wireformats.mls_key_package) throw new Error('test fixture: bad key package');
+  const addProposal: ProposalAdd = { proposalType: defaultProposalTypes.add, add: { keyPackage: decodedKP.keyPackage } };
+  const { newState, commit } = await createCommit({ context: contextOf(cs), state: clientState, extraProposals: [addProposal], wireAsPublicMessage: true, ratchetTreeExtension: true });
   return {
-    commitB64:   bytesToBase64(encodeMlsMessage(commit)),
-    newStateB64: bytesToBase64(encodeGroupState(newState)),
+    commitB64:   bytesToBase64(encode(mlsMessageEncoder, commit)),
+    newStateB64: bytesToBase64(encode(clientStateEncoder, newState)),
     // The epoch a commit is stored/keyed under is the epoch it was BUILT
     // FROM, not the resulting epoch after applying it (see AUDIT_02/03 and
     // mls-commit.service.ts's applyCommit) -- matches storeMlsCommit's and

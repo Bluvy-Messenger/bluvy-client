@@ -100,7 +100,7 @@ describe('P0 FIX — removeRevokedDeviceFromAllGroups() client/server reconcilia
       await a.membershipSvc.removeRevokedDeviceFromAllGroups(DEVICE_C.id, USER_A, DEVICE_A);
 
       expect(postCommitSpy).withContext('retry reaches the network this time -- rollback made C findable again').toHaveBeenCalled();
-      expect(backend.getCommits(CONV_ID).length).withContext('a real Remove commit was posted, then new keys').toBe(commitsBeforeRetry + 2);
+      expect(backend.getCommits(CONV_ID).length).withContext('a real Remove commit was posted').toBe(commitsBeforeRetry + 1);
       expect(a.memberDeviceIds(CONV_ID)).not.toContain(DEVICE_C.id);
 
       const fromA = await a.messageCryptoSvc.encryptMessage(CONV_ID, USER_A, DEVICE_A, 'C is genuinely revoked now');
@@ -342,7 +342,7 @@ describe('P0 FIX — removeRevokedDeviceFromAllGroups() client/server reconcilia
       await a.membershipSvc.removeRevokedDeviceFromAllGroups(DEVICE_C.id, USER_A, DEVICE_A);
 
       const applied = await b.commitSvc.catchUpMissedCommits(CONV_ID, USER_B, DEVICE_B);
-      expect(applied).toBe(2); // the Remove and the key renewal
+      expect(applied).toBe(1); // the Remove, which brings new keys
       expect(b.memberDeviceIds(CONV_ID).sort()).toEqual(a.memberDeviceIds(CONV_ID).sort());
     });
 
@@ -363,7 +363,7 @@ describe('P0 FIX — removeRevokedDeviceFromAllGroups() client/server reconcilia
       restoreHealthyPostCommit(backend);
       await a.membershipSvc.removeRevokedDeviceFromAllGroups(DEVICE_C.id, USER_A, DEVICE_A);
 
-      expect(backend.getCommits(CONV_ID).length).toBe(3); // genesis + exactly one real Remove + its key renewal
+      expect(backend.getCommits(CONV_ID).length).toBe(2); // genesis + exactly one real Remove
       expect(a.memberDeviceIds(CONV_ID)).not.toContain(DEVICE_C.id);
       expect(a.memberDeviceIds(CONV_ID).sort()).toEqual([DEVICE_A.id, DEVICE_B.id].sort());
     });

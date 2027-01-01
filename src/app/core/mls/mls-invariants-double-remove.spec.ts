@@ -211,8 +211,8 @@ describe('MLS multi-device invariants — double/triple removal correction valid
     await a.membershipSvc.removeRevokedDeviceFromAllGroups(DEVICE_C.id, USER_A, DEVICE_A);
     await b.commitSvc.catchUpMissedCommits(CONV_ID, USER_B, DEVICE_B);
 
-    expect(a.epoch(CONV_ID)).toBe(epochN + 2); // the Remove, then new keys that C cannot compute
-    expect(b.epoch(CONV_ID)).toBe(epochN + 2);
+    expect(a.epoch(CONV_ID)).toBe(epochN + 1); // the Remove, with new keys that C cannot compute
+    expect(b.epoch(CONV_ID)).toBe(epochN + 1);
     expect(a.memberDeviceIds(CONV_ID)).not.toContain(DEVICE_C.id);
 
     const ciphertext = await a.messageCryptoSvc.encryptMessage(CONV_ID, USER_A, DEVICE_A, 'post-revocation message');

@@ -1,18 +1,18 @@
 import { TestBed } from '@angular/core/testing';
 import {
-  createGroup,
+  clientStateEncoder,
   createCommit,
-  joinGroup,
+  createGroup,
+  defaultCredentialTypes,
+  defaultProposalTypes,
+  encode,
   generateKeyPackage,
   getCiphersuiteImpl,
-  getCiphersuiteFromName,
-  defaultCryptoProvider,
-  defaultCapabilities,
-  defaultLifetime,
-  emptyPskIndex,
-  encodeGroupState,
+  joinGroup,
+  type ClientState,
   type ProposalAdd,
 } from 'ts-mls';
+import { contextOf } from './testing/mls-multidevice-harness';
 import { MlsMessageCryptoService } from './mls-message-crypto.service';
 import { MlsStateStorageService } from './mls-state-storage.service';
 import type { UserProfile } from '../auth/auth.types';
@@ -26,7 +26,7 @@ import type { StoredMlsState } from './mls.types';
 const CIPHERSUITE_NAME = 'MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519' as const;
 
 async function getCs() {
-  return getCiphersuiteImpl(getCiphersuiteFromName(CIPHERSUITE_NAME), defaultCryptoProvider);
+  return getCiphersuiteImpl(CIPHERSUITE_NAME);
 }
 
 function bytesToBase64(bytes: Uint8Array): string {
@@ -87,25 +87,22 @@ async function makeTwoMemberGroup() {
   const identityA = `${USER_A.did}#${DEVICE_A.id}`;
   const identityB = `${USER_B.did}#${DEVICE_B.id}`;
 
-  const credA = { credentialType: 'basic' as const, identity: new TextEncoder().encode(identityA) };
-  const kpA   = await generateKeyPackage(credA, defaultCapabilities(), defaultLifetime, [], cs);
+  const credA = { credentialType: defaultCredentialTypes.basic, identity: new TextEncoder().encode(identityA) };
+  const kpA   = await generateKeyPackage({ credential: credA, cipherSuite: cs });
   const groupId = new TextEncoder().encode(CONV_ID);
-  const stateA0 = await createGroup(groupId, kpA.publicPackage, kpA.privatePackage, [], cs);
+  const stateA0 = await createGroup({ context: contextOf(cs), groupId, keyPackage: kpA.publicPackage, privateKeyPackage: kpA.privatePackage });
 
-  const credB = { credentialType: 'basic' as const, identity: new TextEncoder().encode(identityB) };
-  const kpB   = await generateKeyPackage(credB, defaultCapabilities(), defaultLifetime, [], cs);
-  const addB: ProposalAdd = { proposalType: 'add', add: { keyPackage: kpB.publicPackage } };
-  const commit = await createCommit(
-    { state: stateA0, cipherSuite: cs },
-    { extraProposals: [addB], wireAsPublicMessage: true, ratchetTreeExtension: true },
-  );
+  const credB = { credentialType: defaultCredentialTypes.basic, identity: new TextEncoder().encode(identityB) };
+  const kpB   = await generateKeyPackage({ credential: credB, cipherSuite: cs });
+  const addB: ProposalAdd = { proposalType: defaultProposalTypes.add, add: { keyPackage: kpB.publicPackage } };
+  const commit = await createCommit({ context: contextOf(cs), state: stateA0, extraProposals: [addB], wireAsPublicMessage: true, ratchetTreeExtension: true });
   if (!commit.welcome) throw new Error('test fixture: expected a welcome');
 
-  const stateB = await joinGroup(commit.welcome, kpB.publicPackage, kpB.privatePackage, emptyPskIndex, cs);
+  const stateB = await joinGroup({ context: contextOf(cs), welcome: commit.welcome.welcome, keyPackage: kpB.publicPackage, privateKeys: kpB.privatePackage });
 
   return {
-    stateAB64: bytesToBase64(encodeGroupState(commit.newState)),
-    stateBB64: bytesToBase64(encodeGroupState(stateB)),
+    stateAB64: bytesToBase64(encode(clientStateEncoder, commit.newState)),
+    stateBB64: bytesToBase64(encode(clientStateEncoder, stateB)),
   };
 }
 
