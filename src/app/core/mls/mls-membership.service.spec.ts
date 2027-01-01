@@ -200,7 +200,9 @@ describe('MlsMembershipService — commit lock behavior (provisionDevice / remov
   }
 
   beforeEach(() => {
-    mockRepo = jasmine.createSpyObj<MlsRepository>('MlsRepository', ['acquireCommitLock', 'consumeOwnKeyPackage', 'postCommit']);
+    mockRepo = jasmine.createSpyObj<MlsRepository>('MlsRepository', ['acquireCommitLock', 'releaseCommitLock', 'consumeOwnKeyPackage', 'postCommit', 'getMissedCommits']);
+    mockRepo.releaseCommitLock.and.resolveTo();
+    mockRepo.getMissedCommits.and.resolveTo({ data: [] });
     fakeStorage = new FakeMlsStorage();
 
     TestBed.configureTestingModule({
@@ -316,6 +318,8 @@ describe('MlsMembershipService — commit lock behavior (provisionDevice / remov
         epoch:          winner.epoch,
         createdAt:      Date.now(),
       }));
+
+      mockRepo.getMissedCommits.and.callFake(async () => ({ data: [await mockRepo.postCommit.calls.mostRecent().returnValue] }));
 
       await service.provisionDevice('device-loser', CONV_ID, USER, DEVICE);
 
@@ -533,6 +537,8 @@ describe('MlsMembershipService — commit lock behavior (provisionDevice / remov
         epoch:          winner.epoch,
         createdAt:      Date.now(),
       }));
+
+      mockRepo.getMissedCommits.and.callFake(async () => ({ data: [await mockRepo.postCommit.calls.mostRecent().returnValue] }));
 
       await service.reprovisionLostStateDevice('device-stale', CONV_ID, USER, DEVICE);
 

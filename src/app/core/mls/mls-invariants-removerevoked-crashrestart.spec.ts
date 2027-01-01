@@ -88,7 +88,7 @@ describe('P0 CRASH/RESTART FIX -- removeRevokedDeviceFromAllGroups() pendingRemo
     await a.membershipSvc.removeRevokedDeviceFromAllGroups(DEVICE_C.id, USER_A, DEVICE_A);
 
     expect(markerSeenDuringPostCommit).withContext('the marker was present, atomically with the Group State write, BEFORE the network call').toBeDefined();
-    expect(markerSeenDuringPostCommit?.revokedDeviceId).toBe(DEVICE_C.id);
+    expect(markerSeenDuringPostCommit?.previousEpoch).toBe(1);
     expect(markerSeenDuringPostCommit?.newEpoch).toBe(2);
     expect(a.getPendingRemoval(CONV_ID)).withContext('cleared after a successful commit').toBeUndefined();
   });

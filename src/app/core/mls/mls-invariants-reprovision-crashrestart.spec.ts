@@ -9,7 +9,7 @@ import {
 } from './testing/mls-multidevice-harness';
 import type { UserProfile } from '../auth/auth.types';
 import type { DeviceInfo } from '../device/device.types';
-import type { PendingReprovisionRecord } from './mls.types';
+import type { PendingRemovalRecord, PendingReprovisionRecord } from './mls.types';
 
 // P1 CRASH/RESTART FIX -- reprovisionLostStateDevice() now survives a crash
 // between its local optimistic write and postCommit() confirmation, via a
@@ -107,19 +107,20 @@ describe('P1 CRASH/RESTART FIX -- reprovisionLostStateDevice() pendingReprovisio
       const d = new Device(backend, USER_D, DEVICE_D);
       await makeGroup(CONV_ID, backend, a, [b, d]);
 
-      let markerSeenDuringPostCommit: PendingReprovisionRecord | undefined;
+      let markerSeenDuringPostCommit: PendingRemovalRecord | undefined; // every commit now leaves the same one
       const original = backend.postCommit.bind(backend);
       backend.postCommit = (async (...args: Parameters<typeof backend.postCommit>) => {
-        markerSeenDuringPostCommit = a.getPendingReprovision(CONV_ID);
+        markerSeenDuringPostCommit ??= a.getPendingRemoval(CONV_ID);
         return original(...args);
       }) as typeof backend.postCommit;
 
       await a.membershipSvc.reprovisionLostStateDevice(DEVICE_D.id, CONV_ID, USER_A, DEVICE_A);
 
       expect(markerSeenDuringPostCommit).withContext('the marker was present, atomically with the Group State write, BEFORE the network call').toBeDefined();
-      expect(markerSeenDuringPostCommit?.staleDeviceId).toBe(DEVICE_D.id);
+      expect(markerSeenDuringPostCommit?.previousEpoch).toBe(1);
       expect(markerSeenDuringPostCommit?.newEpoch).toBe(2);
-      expect(a.getPendingReprovision(CONV_ID)).withContext('cleared after a successful commit').toBeUndefined();
+      expect(a.getPendingRemoval(CONV_ID)).withContext('cleared after a successful commit').toBeUndefined();
+      expect(a.getPendingReprovision(CONV_ID)).toBeUndefined();
     });
   });
 
