@@ -35,8 +35,6 @@ import { environment } from '../../../../environments/environment';
 
 import { NewChatModalComponent } from '../new-chat-modal/new-chat-modal.component';
 
-const SYNC_INTERVAL_MS = 3 * 60 * 1000;
-
 @Component({
   selector: 'app-sidebar-list',
   templateUrl: './sidebar-list.component.html',
@@ -85,7 +83,6 @@ export class SidebarListComponent implements OnInit, OnDestroy {
 
   private readonly previews    = new Map<string, string>();
   private readonly subs        = new Subscription();
-  private periodicTimer?: ReturnType<typeof setInterval>;
 
   private readonly currentUrl = toSignal(
     this.router.events.pipe(
@@ -173,11 +170,9 @@ export class SidebarListComponent implements OnInit, OnDestroy {
         }
       })
     );
-    this.periodicTimer = setInterval(() => void this.load(), SYNC_INTERVAL_MS);
   }
 
   ngOnDestroy(): void {
-    clearInterval(this.periodicTimer);
     this.subs.unsubscribe();
   }
 
