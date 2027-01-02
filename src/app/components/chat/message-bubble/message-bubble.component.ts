@@ -1,5 +1,5 @@
 import {
-  Component, input, output,
+  ChangeDetectionStrategy, Component, input, output,
   inject, signal, computed, effect,
 } from '@angular/core';
 import { DatePipe } from '@angular/common';
@@ -38,6 +38,7 @@ const EMPTY_SLOT: Omit<EmbedPreviewSlot, 'key'> = {};
 
 @Component({
   selector: 'app-message-bubble',
+  changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [DatePipe, IonIcon, EmbedPreviewBlockComponent, PlaceEmbedComponent, TranslatePipe, AvatarComponent],
   templateUrl: './message-bubble.component.html',
   styleUrls: ['./message-bubble.component.scss'],
