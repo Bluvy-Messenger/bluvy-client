@@ -105,7 +105,8 @@ void checkAndClearCache().then((reloading) => {
       { provide: RouteReuseStrategy, useClass: IonicRouteStrategy },
       { provide: ErrorHandler, useClass: GlobalErrorHandler },
       provideIonicAngular(),
-      provideRouter(routes, withPreloading(PreloadAllModules)),
+      // The Tauri app has its pages on the device already.
+      isTauri() ? provideRouter(routes) : provideRouter(routes, withPreloading(PreloadAllModules)),
       provideHttpClient(),
       { provide: MlsCoordinatorBase, useExisting: MlsCoordinatorService },
       // custom-service-worker.js wraps ngsw-worker.js (importScripts) and adds
