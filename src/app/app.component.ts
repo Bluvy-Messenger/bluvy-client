@@ -313,20 +313,9 @@ export class AppComponent implements OnInit, OnDestroy {
         .catch(err => { console.error('[AppComponent] foreground: sweepOnResumeIfStale failed', err); });
     });
 
-    // This empty listener is required for Android hardware back to reach
-    // Ionic at all: Capacitor's native side only forwards the event into
-    // the 'backbutton' DOM event (which Platform.backButton below listens
-    // to) when at least one 'backButton' listener is registered -- with
-    // none registered, it silently replays the WebView's own history
-    // instead. The actual handling lives in Platform.backButton so it
-    // stays coordinated with Ionic's own default pop handler (priority 0)
-    // instead of running a second, uncoordinated navigation in parallel.
-    void App.addListener('backButton', () => {});
-
     // Before Ionic closes a dialog (100): the lock is left only by being recognised.
     this.platform.backButton.subscribeWithPriority(1000, processNextHandler => {
-      if (this.isLocked()) void App.minimizeApp();
-      else processNextHandler();
+      if (!this.isLocked()) processNextHandler();
     });
 
     // Priority 1 runs before Ionic's own default handler (priority 0,

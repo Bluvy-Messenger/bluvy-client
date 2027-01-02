@@ -1,11 +1,9 @@
 import { Injectable, inject } from '@angular/core';
 import { AlertController } from '@ionic/angular/standalone';
 import { TranslateService } from '@ngx-translate/core';
-import { Capacitor } from '@capacitor/core';
 import { isTauri } from '@tauri-apps/api/core';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { platform } from '@tauri-apps/plugin-os';
-import { Browser } from '@capacitor/browser';
 import { Preferences } from '@capacitor/preferences';
 import { environment } from '../../../environments/environment';
 import { AuthRepository } from './auth.repository';
@@ -51,12 +49,10 @@ export class OAuthService {
     const url = `${environment.webUrl}/oauth/app?${query}`;
 
     if (isTauri()) {
-      // Over the app on Android, as Browser.open() does below. A computer has only its own browser.
+      // Over the app on Android. A computer has only its own browser.
       const open = () => openUrl(url, isAndroid ? 'inAppBrowser' : undefined);
       if (isVerified) await open();
       else await this.showCode(await confirmationCode(challenge), open);
-    } else if (Capacitor.isNativePlatform()) {
-      await Browser.open({ url });
     } else {
       window.location.assign(url);
     }

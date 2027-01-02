@@ -1,6 +1,4 @@
 import { Injectable, inject } from '@angular/core';
-import { Capacitor } from '@capacitor/core';
-import { App } from '@capacitor/app';
 import { SyncService as CoreSyncService, type MessageCachePort } from '../mls/bluvy-crypto';
 import { AccountIdentityService } from '../identity/account-identity.service';
 import { SyncRepository } from './sync.repository';
@@ -13,14 +11,6 @@ import { MlsBackupRegistry } from '../mls/mls-backup-registry.service';
 import { SecureLocalStorageService } from '../secure-local-storage/secure-local-storage.service';
 
 // Angular binding only. The code lives in bluvy-crypto, shared with the web client.
-
-function onNativeAppPaused(callback: () => void): () => void {
-  if (!Capacitor.isNativePlatform()) return () => {};
-  const handle = App.addListener('appStateChange', ({ isActive }) => {
-    if (!isActive) callback();
-  });
-  return () => void handle.then(h => h.remove());
-}
 
 // Copied from an older conversation, where they are already saved under their own id.
 // The backups skip what is marked unreadable.
@@ -49,7 +39,7 @@ export class SyncService extends CoreSyncService {
       inject(MlsCoordinatorService),
       inject(MlsBackupRegistry),
       inject(SecureLocalStorageService),
-      onNativeAppPaused,
+      undefined, // a hidden page is saved already, in the Tauri app too
       secretKey => identity.open(secretKey),
     );
   }

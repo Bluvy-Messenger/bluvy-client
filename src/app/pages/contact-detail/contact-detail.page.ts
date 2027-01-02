@@ -16,9 +16,6 @@ import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 
 import { ROUTES } from '../../core/routes';
 import { environment } from '../../../environments/environment';
-import { Capacitor } from '@capacitor/core';
-import { Share } from '@capacitor/share';
-import { Browser } from '@capacitor/browser';
 import { addIcons } from 'ionicons';
 import {
   close, chatbubbleEllipsesOutline, linkOutline, shareSocialOutline,
@@ -162,12 +159,7 @@ export class ContactDetailPage {
       // Ignored
     }
 
-    const bskyUrl = 'https://bsky.app/messages';
-    if (Capacitor.isNativePlatform()) {
-      await Browser.open({ url: bskyUrl, presentationStyle: 'popover' });
-    } else {
-      window.open(bskyUrl, '_blank', 'noopener,noreferrer');
-    }
+    window.open('https://bsky.app/messages', '_blank', 'noopener,noreferrer');
     this.isInviteModalOpen = false;
   }
 
@@ -189,14 +181,7 @@ export class ContactDetailPage {
 
   async shareQrCode(): Promise<void> {
     try {
-      if (Capacitor.isNativePlatform()) {
-        await Share.share({
-          title: this.i18n.instant('contact_detail.qr_title'),
-          text: this.i18n.instant('contact_detail.qr_text'),
-          url: this.directInviteUrl,
-          dialogTitle: this.i18n.instant('contact_detail.qr_share_dialog')
-        });
-      } else if (typeof navigator.share === 'function') {
+      if (typeof navigator.share === 'function') {
         await navigator.share({
           title: this.i18n.instant('contact_detail.qr_title'),
           text: this.i18n.instant('contact_detail.qr_text'),

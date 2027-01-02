@@ -1,9 +1,7 @@
 import { Injectable, Injector, inject, isDevMode } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Capacitor } from '@capacitor/core';
 import { isTauri } from '@tauri-apps/api/core';
 import { isPermissionGranted, requestPermission } from '@tauri-apps/plugin-notification';
-import { PushNotifications } from '@capacitor/push-notifications';
 import { NavController } from '@ionic/angular/standalone';
 import { ApiClientService } from '../infrastructure/api-client.service';
 import { TokenRepository } from '../infrastructure/token.repository';
@@ -24,88 +22,10 @@ export class PushNotificationService {
   private readonly identitySvc = inject(AccountIdentityService);
 
   async initialize(): Promise<void> {
-    if (!Capacitor.isNativePlatform()) {
-      this.setupWebMessageListener();
-      if (this.isPushEnabled()) {
-        await this.ensureWebPushSubscription();
-      }
-      return;
+    this.setupWebMessageListener();
+    if (this.isPushEnabled()) {
+      await this.ensureWebPushSubscription();
     }
-
-    // Must exist before any notification is ever posted to it (backend
-    // always targets channelId 'messages' — see push.service.ts). Runs
-    // unconditionally, independent of the user's push preference below:
-    // createChannel is idempotent, and the channel must already be correct
-    // if the user re-enables push later.
-    await this.ensureMessagesChannel();
-
-    // Check if user disabled push notifications
-    if (!this.isPushEnabled()) {
-      return;
-    }
-
-    // Register listeners first
-    this.setupListeners();
-
-    // If permission was already granted previously, automatically register for FCM/APNS token
-    try {
-      const status = await PushNotifications.checkPermissions();
-      if (status.receive === 'granted') {
-        void PushNotifications.register();
-      }
-    } catch (err) {
-      console.warn('[PushNotificationService] Error checking permissions during init:', err);
-    }
-  }
-
-  /** Android 8+ requires a channel to exist before a notification can be posted to it. */
-  private async ensureMessagesChannel(): Promise<void> {
-    try {
-      await PushNotifications.createChannel({
-        id:          'messages',
-        name:        'Messages',
-        description: 'New message notifications',
-        importance:  4, // HIGH — heads-up banner, no sound-only downgrade
-        vibration:   true,
-        lights:      true,
-      });
-    } catch (err) {
-      console.warn('[PushNotificationService] Failed to create notification channel:', err);
-    }
-  }
-
-  private setupListeners(): void {
-    PushNotifications.addListener('registration', async (token) => {
-      try {
-        await this.uploadTokenForAllAccounts({ token: token.value, platform: 'fcm' });
-      } catch (err) {
-        console.error('[PushNotificationService] Failed to upload push token to backend:', err);
-      }
-    });
-
-    PushNotifications.addListener('registrationError', (error) => {
-      console.error('[PushNotificationService] Registration error:', error);
-    });
-
-    PushNotifications.addListener('pushNotificationReceived', (notification) => {
-      console.log('[PushNotificationService] Foreground notification received:', notification);
-      const data = notification.data;
-      if (data && data['type'] === 'refill_key_packages') {
-        const user = this.authSvc.currentUser();
-        const device = this.authSvc.currentDevice();
-        if (user && device && this.identitySvc.current()) {
-          void this.kpSvc.ensureKeyPackagePool(user.did, device.id);
-        }
-      }
-    });
-
-    PushNotifications.addListener('pushNotificationActionPerformed', (notification) => {
-      const data = notification.notification.data;
-      const conversationId = data['conversationId'] as string | undefined;
-      if (conversationId) {
-        void this.openConversationFromNotification(conversationId);
-      }
-    });
   }
 
   // Notification taps can arrive on a cold start, racing the router's own
@@ -130,14 +50,13 @@ export class PushNotificationService {
    * True only when Web Push can actually work: browser APIs present AND the
    * custom service worker is registrable (matches main.ts's
    * provideServiceWorker() enabled condition exactly — !isDevMode() &&
-   * !Capacitor.isNativePlatform() — otherwise navigator.serviceWorker.ready
+   * !isTauri() — otherwise navigator.serviceWorker.ready
    * below would hang forever waiting for a registration that will never
    * happen, e.g. under `ng serve`).
    */
   private isWebPushSupported(): boolean {
     return (
       !isDevMode() &&
-      !Capacitor.isNativePlatform() &&
       !isTauri() && // told by NotificationService while the app runs
       typeof window !== 'undefined' &&
       'serviceWorker' in navigator &&
@@ -150,7 +69,6 @@ export class PushNotificationService {
    * Listens for custom-service-worker.js's notificationclick handler posting
    * back which conversation was tapped (only needed when a tab is already
    * open and gets focused rather than opened fresh — see the SW file).
-   * Reuses openConversationFromNotification, same as the native tap path.
    */
   private setupWebMessageListener(): void {
     if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
@@ -206,18 +124,6 @@ export class PushNotificationService {
    * Returns true if we should present the post-login notification permission page to the user.
    */
   async shouldPromptForPermission(): Promise<boolean> {
-    if (Capacitor.isNativePlatform()) {
-      if (!this.isPushEnabled()) return false;
-      if (localStorage.getItem('push_permission_prompted') === 'true') return false;
-
-      try {
-        const status = await PushNotifications.checkPermissions();
-        return status.receive === 'prompt' || status.receive === 'prompt-with-rationale';
-      } catch {
-        return false;
-      }
-    }
-
     if (!isTauri() && !this.isWebPushSupported()) return false;
     if (!this.isPushEnabled()) return false;
     if (localStorage.getItem('push_permission_prompted') === 'true') return false;
@@ -227,25 +133,12 @@ export class PushNotificationService {
 
   /**
    * Triggers the permission request dialog after user consents on the dedicated onboarding page —
-   * native permission prompt on Android/iOS, browser Notification permission prompt on web.
+   * the system's in the Tauri app, the browser's Notification permission prompt on web.
    */
   async requestPermissionsFromUser(): Promise<boolean> {
     localStorage.setItem('push_permission_prompted', 'true');
 
     if (isTauri()) return await requestPermission() === 'granted';
-
-    if (Capacitor.isNativePlatform()) {
-      try {
-        const result = await PushNotifications.requestPermissions();
-        if (result.receive === 'granted') {
-          void PushNotifications.register();
-          return true;
-        }
-      } catch (err) {
-        console.error('[PushNotificationService] Failed to request permissions:', err);
-      }
-      return false;
-    }
 
     if (!this.isWebPushSupported()) return false;
     try {
@@ -267,42 +160,20 @@ export class PushNotificationService {
 
   /**
    * Called by AuthService after every account switch.
-   * Re-registers the FCM token with the backend so that push notifications
+   * Registers this browser with the backend again so that push notifications
    * are delivered to the newly active account rather than the previous one.
    */
   async onAccountSwitch(): Promise<void> {
     if (!this.isPushEnabled()) return;
 
-    if (Capacitor.isNativePlatform()) {
-      const status = await PushNotifications.checkPermissions();
-      if (status.receive === 'granted') {
-        void PushNotifications.register();
-      }
-      return;
-    }
-
     // Re-uploads the existing subscription (if any) for the newly active
     // account too — uploadTokenForAllAccounts already loops every linked
-    // account, mirroring the native re-register path above.
+    // account.
     void this.ensureWebPushSubscription();
   }
 
   async setPushEnabled(enabled: boolean): Promise<void> {
     localStorage.setItem('notifications_push_enabled', String(enabled));
-
-    if (Capacitor.isNativePlatform()) {
-      if (enabled) {
-        void this.requestPermissionsFromUser();
-      } else {
-        try {
-          await PushNotifications.removeAllListeners();
-          await this.deleteTokenForAllAccounts();
-        } catch (err) {
-          console.error('[PushNotificationService] Failed to remove push token from backend:', err);
-        }
-      }
-      return;
-    }
 
     if (enabled) {
       void this.requestPermissionsFromUser();

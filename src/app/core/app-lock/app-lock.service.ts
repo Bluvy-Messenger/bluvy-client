@@ -1,6 +1,4 @@
 import { Injectable, Injector, NgZone, computed, inject, signal } from '@angular/core';
-import { BiometricAuth } from '@aparajita/capacitor-biometric-auth';
-import { Capacitor } from '@capacitor/core';
 import { isTauri } from '@tauri-apps/api/core';
 import { authenticate } from '@tauri-apps/plugin-biometric';
 import { platform } from '@tauri-apps/plugin-os';
@@ -42,10 +40,6 @@ export class AppLockService {
   /** Whether this system can recognise the person. */
   async isSystemReady(): Promise<boolean> {
     try {
-      if (Capacitor.isNativePlatform()) {
-        const { isAvailable, deviceIsSecure } = await BiometricAuth.checkBiometry();
-        return isAvailable || deviceIsSecure;
-      }
       // Its plugin only tells about fingerprints and faces, but accepts the phone's own code too.
       if (this.isTauriPhone()) return true;
       return 'PublicKeyCredential' in window;
@@ -63,14 +57,14 @@ export class AppLockService {
   async askSystem(reason: string): Promise<void> {
     const means = this.setting()?.means;
     if (!means) throw new Error('The system was not asked to recognise anyone');
-    if (means === 'phone') await this.askPhone(reason);
+    if (means === 'phone') await authenticate(reason, { allowDeviceCredential: true });
     else await verifyLocalKey(means);
   }
 
   /** The system recognises the person once, to be sure that it will again. */
   async turnOnWithSystem(minutes: number, reason: string): Promise<void> {
-    if (Capacitor.isNativePlatform() || this.isTauriPhone()) {
-      await this.askPhone(reason);
+    if (this.isTauriPhone()) {
+      await authenticate(reason, { allowDeviceCredential: true });
       this.save({ minutes, means: 'phone' });
     } else {
       this.save({ minutes, means: await createLocalKey() });
@@ -122,10 +116,5 @@ export class AppLockService {
 
   private isTauriPhone(): boolean {
     return isTauri() && platform() === 'android';
-  }
-
-  private async askPhone(reason: string): Promise<void> {
-    if (Capacitor.isNativePlatform()) await BiometricAuth.authenticate({ reason, allowDeviceCredential: true });
-    else await authenticate(reason, { allowDeviceCredential: true });
   }
 }

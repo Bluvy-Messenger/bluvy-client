@@ -7,9 +7,6 @@ import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 
 
 import { ROUTES } from '../../core/routes';
-import { Capacitor } from '@capacitor/core';
-import { Share } from '@capacitor/share';
-import { Browser } from '@capacitor/browser';
 import { addIcons } from 'ionicons';
 import {
   close, chatbubbleEllipsesOutline, linkOutline, shareSocialOutline,
@@ -96,14 +93,7 @@ export class ProfilePage {
 
   async shareQrCode(): Promise<void> {
     try {
-      if (Capacitor.isNativePlatform()) {
-        await Share.share({
-          title: this.i18n.instant('landing.invite.preview.header'),
-          text: this.i18n.instant('landing.invite.preview.badge'),
-          url: this.directInviteUrl,
-          dialogTitle: this.i18n.instant('landing.invite.preview.header')
-        });
-      } else if (typeof navigator.share === 'function') {
+      if (typeof navigator.share === 'function') {
         await navigator.share({
           title: this.i18n.instant('landing.invite.preview.header'),
           text: this.i18n.instant('landing.invite.preview.badge'),
@@ -124,11 +114,7 @@ export class ProfilePage {
   async editOnBluesky(): Promise<void> {
     const handle = this.authSvc.currentUser()?.handle || '';
     const url = `https://bsky.app/profile/${handle}`;
-    if (Capacitor.isNativePlatform()) {
-      await Browser.open({ url });
-    } else {
-      window.open(url, '_blank', 'noopener,noreferrer');
-    }
+    window.open(url, '_blank', 'noopener,noreferrer');
   }
 
   openDevices(): void {

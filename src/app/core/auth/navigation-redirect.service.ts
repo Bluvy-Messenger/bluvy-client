@@ -1,7 +1,5 @@
 import { Injectable, inject, NgZone } from '@angular/core';
 import { Router } from '@angular/router';
-import { App } from '@capacitor/app';
-import { Browser } from '@capacitor/browser';
 import { isTauri } from '@tauri-apps/api/core';
 import { getCurrent, onOpenUrl } from '@tauri-apps/plugin-deep-link';
 import { firstValueFrom } from 'rxjs';
@@ -23,7 +21,7 @@ export class NavigationRedirectService {
 
   constructor() {
     this.captureHashContext();
-    this.setupNativeLinkListener();
+    if (isTauri()) void this.listenToTauriLinks();
   }
 
   /**
@@ -89,14 +87,6 @@ export class NavigationRedirectService {
     return false;
   }
 
-  private setupNativeLinkListener(): void {
-    if (isTauri()) {
-      void this.listenToTauriLinks();
-      return;
-    }
-    void App.addListener('appUrlOpen', ({ url }) => this.openLink(url));
-  }
-
   /** bluvy://app/ then the same path as on the site, or on Android the site's own address. */
   private async listenToTauriLinks(): Promise<void> {
     const openOnce = (url: string): void => {
@@ -113,7 +103,6 @@ export class NavigationRedirectService {
     try {
       const parsedUrl = new URL(url);
       if (parsedUrl.pathname === ROUTES.signInCallback) {
-        void Browser.close().catch(() => {});
         void this.ngZone.run(() => this.router.navigate([ROUTES.signInCallback], { queryParams: { code: parsedUrl.searchParams.get('code') } }));
         return;
       }
@@ -139,7 +128,7 @@ export class NavigationRedirectService {
         });
       }
     } catch (err) {
-      console.error('[NavigationRedirectService] appUrlOpen error:', err);
+      console.error('[NavigationRedirectService] link not opened:', err);
     }
   }
 }

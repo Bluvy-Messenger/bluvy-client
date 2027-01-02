@@ -1,16 +1,12 @@
 import { Injectable } from '@angular/core';
 import { Subject, Observable } from 'rxjs';
-import { Capacitor } from '@capacitor/core';
 import { isTauri } from '@tauri-apps/api/core';
 import { TauriMessageStore } from './cache/tauri-message-store';
 import type { IKeyStore, IMessageStore, EncryptedCacheRecord } from './cache/message-cache.types';
 import { WebKeyStore }        from './cache/web-key-store';
 import { WebMessageStore }    from './cache/web-message-store';
 import { NativeKeyStore }     from './cache/native-key-store';
-import { NativeMessageStore } from './cache/native-message-store';
 import { nativeSecureStorage } from './cache/native-secure-storage';
-
-import { CapacitorSQLite, SQLiteConnection } from '@capacitor-community/sqlite';
 import type { CachedMessage, MessageCacheReadResult } from './conversation.types';
 import { deleteDatabase } from '../infrastructure/delete-database.util';
 
@@ -32,9 +28,7 @@ export class MessageCacheService {
   // In-flight initialization, shared across concurrent callers. Without this,
   // two near-simultaneous calls (e.g. SyncService's background backfill and a
   // conversation page opening) can both pass the initializedScope check before
-  // either sets it, each build their own NativeMessageStore/SQLiteConnection,
-  // and race to createConnection() on the same native 'skychat-cache' DB — the
-  // loser throws "Connection skychat-cache already exists".
+  // either sets it, and each open their own stores on the same database.
   private initPromise: Promise<void> | null = null;
 
   async initialize(userDid: string, deviceId: string): Promise<void> {
@@ -48,10 +42,7 @@ export class MessageCacheService {
 
     this.initPromise = (async () => {
       const sanitizedDid = userDid.replace(/[^a-zA-Z0-9]/g, '_');
-      if (Capacitor.isNativePlatform()) {
-        this.keyStore = new NativeKeyStore(); // Android Keystore / iOS Keychain
-        this.msgStore = new NativeMessageStore(sanitizedDid);
-      } else if (isTauri()) {
+      if (isTauri()) {
         this.keyStore = new NativeKeyStore(); // Credential Manager / Secret Service / Android Keystore
         this.msgStore = new TauriMessageStore(sanitizedDid);
       } else {
@@ -86,34 +77,14 @@ export class MessageCacheService {
     // case some other connection (a second tab) is also holding it open.
     await this.msgStore?.close().catch(() => {});
 
-    if (Capacitor.isNativePlatform()) {
-      try {
-        const sqlite = new SQLiteConnection(CapacitorSQLite);
-        await sqlite.checkConnectionsConsistency().catch(() => {});
-        const dbName = `skychat-cache-${sanitizedDid}`;
-        const isConn = await sqlite.isConnection(dbName, false);
-        if (isConn.result) {
-          const conn = await sqlite.retrieveConnection(dbName, false);
-          await conn.delete();
-        } else {
-          const conn = await sqlite.createConnection(dbName, false, 'no-encryption', 4, false);
-          await conn.delete();
-        }
-        // Not in the database, unlike in a browser. One for each device id this phone has had.
-        await nativeSecureStorage.nativeRemoveStartingWith(`cache:${userDid}:`);
-      } catch (err) {
-        console.error('[MessageCacheService] clearAllForUser SQLite error:', err);
-        throw err; // the messages may still be there
-      }
-    } else {
-      if (isTauri()) {
-        await TauriMessageStore.erase(sanitizedDid);
-        await nativeSecureStorage.nativeRemoveStartingWith(`cache:${userDid}:`);
-      }
-      // The Tauri app has it too: the outbox keeps its key there.
-      const dbName = `skychat-message-cache-${sanitizedDid}`;
-      await deleteDatabase(dbName);
+    if (isTauri()) {
+      await TauriMessageStore.erase(sanitizedDid);
+      // Not in the database, unlike in a browser. One for each device id this device has had.
+      await nativeSecureStorage.nativeRemoveStartingWith(`cache:${userDid}:`);
     }
+    // The Tauri app has it too: the outbox keeps its key there.
+    const dbName = `skychat-message-cache-${sanitizedDid}`;
+    await deleteDatabase(dbName);
 
     if (this.initializedScope && this.initializedScope.includes(userDid)) {
       this.initializedScope = null;
