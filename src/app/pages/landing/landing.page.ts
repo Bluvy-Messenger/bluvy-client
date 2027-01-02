@@ -1,7 +1,6 @@
 import { Component, OnInit, inject } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { ApiClientService } from '../../core/infrastructure/api-client.service';
-import { Capacitor } from '@capacitor/core';
 import { isTauri } from '@tauri-apps/api/core';
 import { IonContent, IonIcon } from '@ionic/angular/standalone';
 import { AuthService } from '../../core/auth/auth.service';
@@ -58,7 +57,7 @@ export class LandingPage implements OnInit {
       await this.router.navigate([ROUTES.conversations]);
       return;
     }
-    if ((Capacitor.isNativePlatform() || isTauri()) && !cached) {
+    if (isTauri() && !cached) {
       await this.router.navigate([ROUTES.login]);
       return;
     }

@@ -5,7 +5,6 @@ import {
 import { IonIcon, IonTextarea, IonPopover } from '@ionic/angular/standalone';
 import { addIcons } from 'ionicons';
 import { add, locationOutline, send, returnUpBackOutline, closeOutline } from 'ionicons/icons';
-import { Capacitor } from '@capacitor/core';
 import { TypingService } from '../../../core/typing/typing.service';
 import { TranslatePipe } from '@ngx-translate/core';
 
@@ -59,7 +58,6 @@ export class MessageComposerComponent implements OnDestroy {
   }
 
   onKeydown(event: KeyboardEvent): void {
-    if (Capacitor.isNativePlatform()) return;
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault();
       this.onSend();

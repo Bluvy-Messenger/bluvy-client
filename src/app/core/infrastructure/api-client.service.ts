@@ -6,7 +6,6 @@ import {
   HttpParams,
   HttpErrorResponse,
 } from '@angular/common/http';
-import { Capacitor, CapacitorHttp } from '@capacitor/core';
 import { isTauri } from '@tauri-apps/api/core';
 import { fetch as tauriFetch } from '@tauri-apps/plugin-http';
 import { Subject, firstValueFrom, timeout } from 'rxjs';
@@ -59,8 +58,6 @@ export class ApiClientService {
     const url = this.buildUrl(path);
     return this.withSession(options, headers => isTauri()
       ? this.sendTauri('GET', url, undefined, headers, options?.params).then(response => response.blob())
-      : Capacitor.isNativePlatform()
-      ? this.sendNativeBlob(url, headers, options?.params)
       : this.sendWebBlob(url, headers, options?.params));
   }
 
@@ -111,7 +108,7 @@ export class ApiClientService {
   }
 
   // HttpErrorResponse is only constructed here for a *completed* non-2xx
-  // response (see sendNative/sendWeb) — a genuine network/timeout/transport
+  // response (see sendTauri/sendWeb) — a genuine network/timeout/transport
   // failure never produces one, so its absence (or a web status of 0) is a
   // reliable signal that the request never actually reached the server.
   private isTransient(err: unknown): boolean {
@@ -141,9 +138,7 @@ export class ApiClientService {
     params?: Record<string, string>,
   ): Promise<T> {
     if (isTauri()) return this.sendTauri(method, url, body, headers, params).then(ApiClientService.parsed) as Promise<T>;
-    return Capacitor.isNativePlatform()
-      ? this.sendNative<T>(method, url, body, headers, params)
-      : this.sendWeb<T>(method, url, body, headers, params);
+    return this.sendWeb<T>(method, url, body, headers, params);
   }
 
   private sendWeb<T>(
@@ -172,30 +167,6 @@ export class ApiClientService {
       case 'DELETE': return firstValueFrom(this.http.delete<T>(url, opts).pipe(timeout(15_000)));
       default:       throw new Error(`Unsupported HTTP method: ${method}`);
     }
-  }
-
-  private async sendNative<T>(
-    method:  string,
-    url:     string,
-    body:    unknown,
-    headers: Record<string, string>,
-    params?: Record<string, string>,
-  ): Promise<T> {
-    const response = await CapacitorHttp.request({
-      method,
-      url,
-      data:    body,
-      headers: body !== undefined
-        ? { 'Content-Type': 'application/json', ...headers }
-        : headers,
-      params,
-      connectTimeout: 15_000,
-      readTimeout:    15_000,
-    });
-    if (response.status < 200 || response.status >= 300) {
-      throw new HttpErrorResponse({ url, status: response.status, error: response.data });
-    }
-    return response.data as T;
   }
 
   /** Asked from Rust: no other origin to allow on the server. */
@@ -244,31 +215,6 @@ export class ApiClientService {
         .get(url, { headers: httpHeaders, params: httpParams, responseType: 'blob' })
         .pipe(timeout(15_000)),
     );
-  }
-
-  private async sendNativeBlob(
-    url:     string,
-    headers: Record<string, string>,
-    params?: Record<string, string>,
-  ): Promise<Blob> {
-    const response = await CapacitorHttp.request({
-      method:         'GET',
-      url,
-      headers,
-      params,
-      responseType:   'blob',
-      connectTimeout: 15_000,
-      readTimeout:    15_000,
-    });
-    if (response.status < 200 || response.status >= 300) {
-      throw new HttpErrorResponse({ url, status: response.status, error: response.data });
-    }
-    // Native layer base64-encodes binary responses over the JSON bridge.
-    const contentType = response.headers['Content-Type'] ?? response.headers['content-type'] ?? 'application/octet-stream';
-    const binary = atob(response.data as string);
-    const bytes  = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-    return new Blob([bytes], { type: contentType });
   }
 
   static errorCode(err: unknown): string | null {

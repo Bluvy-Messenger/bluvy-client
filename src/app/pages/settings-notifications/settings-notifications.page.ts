@@ -6,7 +6,6 @@ import { TranslatePipe } from '@ngx-translate/core';
 import { NotificationService } from '../../core/notification/notification.service';
 import { PushNotificationService } from '../../core/notification/push-notification.service';
 import { ROUTES } from '../../core/routes';
-import { Capacitor } from '@capacitor/core';
 import { isTauri } from '@tauri-apps/api/core';
 
 @Component({
@@ -21,7 +20,7 @@ export class SettingsNotificationsPage {
   private notifySvc = inject(NotificationService);
   private pushSvc   = inject(PushNotificationService);
 
-  readonly isNative = Capacitor.isNativePlatform() || isTauri();
+  readonly isNative = isTauri();
 
   readonly inAppEnabled = signal<boolean>(this.notifySvc.isInAppEnabled());
   readonly pushEnabled  = signal<boolean>(this.pushSvc.isPushEnabled());

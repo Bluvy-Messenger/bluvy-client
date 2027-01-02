@@ -1,8 +1,6 @@
 import { Injectable, inject, signal, effect, Injector, NgZone } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Capacitor } from '@capacitor/core';
 import { App } from '@capacitor/app';
-import { PushNotifications } from '@capacitor/push-notifications';
 import { ApiClientService } from '../infrastructure/api-client.service';
 import { SocketService } from '../infrastructure/socket.service';
 import { ConnectivityService } from '../infrastructure/connectivity.service';
@@ -40,7 +38,6 @@ export class AccountBadgeService {
    * - App background: pause polling to save resources
    * - Active-account socket reconnect: immediate refresh
    * - Network back online: immediate refresh
-   * - Push received (native only): immediate refresh
    */
   initListeners(): void {
     // Immediate first refresh so the badge is populated on app start
@@ -67,13 +64,6 @@ export class AccountBadgeService {
     effect(() => {
       if (this.connectivity.online()) void this.refresh();
     }, { injector: this.injector });
-
-    // Push received in foreground: a push arriving may be for an inactive account
-    if (Capacitor.isNativePlatform()) {
-      void PushNotifications.addListener('pushNotificationReceived', () => {
-        void this.refresh();
-      });
-    }
   }
 
   private startPolling(): void {

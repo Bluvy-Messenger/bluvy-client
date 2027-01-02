@@ -2,8 +2,8 @@
 
 Bluvy Messenger is a private, end-to-end encrypted messaging application built on
 the AT Protocol / Bluesky identity ecosystem. This repository contains the
-frontend client only: an Ionic Angular application packaged with Capacitor for
-Android, tablets, and web.
+frontend client only: an Ionic Angular application packaged with Tauri for
+Windows, Linux and Android, and for the web.
 
 End-to-end encryption is implemented with MLS (Messaging Layer Security). All
 encryption and decryption happens on this client. The server never has access
@@ -27,7 +27,7 @@ requesting these — see [Feedback](#feedback) below.
 ## Tech stack
 
 - Ionic Angular
-- Capacitor
+- Tauri
 - TypeScript
 - MLS end-to-end encryption
 

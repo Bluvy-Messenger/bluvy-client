@@ -34,7 +34,6 @@ import { AppComponent } from './app/app.component';
 import { MlsCoordinatorBase } from './app/core/mls/coordinator/mls-coordinator.base';
 import { MlsCoordinatorService } from './app/core/mls/coordinator/mls-coordinator.service';
 import { provideServiceWorker } from '@angular/service-worker';
-import { Capacitor } from '@capacitor/core';
 import { isTauri } from '@tauri-apps/api/core';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { provideTranslateService } from '@ngx-translate/core';
@@ -111,7 +110,7 @@ void checkAndClearCache().then((reloading) => {
       // custom-service-worker.js wraps ngsw-worker.js (importScripts) and adds
       // Web Push handling on top — asset caching behavior is unchanged.
       provideServiceWorker('custom-service-worker.js', {
-        enabled: !isDevMode() && !Capacitor.isNativePlatform() && !isTauri(),
+        enabled: !isDevMode() && !isTauri(),
         registrationStrategy: 'registerWhenStable:30000'
       }),
       provideTranslateService({

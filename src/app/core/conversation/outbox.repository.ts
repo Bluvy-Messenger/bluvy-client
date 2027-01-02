@@ -1,8 +1,6 @@
 import { Injectable } from '@angular/core';
-import { Capacitor } from '@capacitor/core';
 import type { IKeyStore } from './cache/message-cache.types';
 import { WebKeyStore }    from './cache/web-key-store';
-import { NativeKeyStore } from './cache/native-key-store';
 import { deleteDatabase } from '../infrastructure/delete-database.util';
 
 export interface OutboxEntry {
@@ -45,7 +43,7 @@ export class OutboxRepository {
 
     const sanitizedDid = userDid.replace(/[^a-zA-Z0-9]/g, '_');
     this.dbName = `skychat-outbox-${sanitizedDid}`;
-    this.keyStore = Capacitor.isNativePlatform() ? new NativeKeyStore() : new WebKeyStore(sanitizedDid);
+    this.keyStore = new WebKeyStore(sanitizedDid);
     await this.keyStore.initialize(scope);
     this.db = null;
     this.initializedScope = scope;

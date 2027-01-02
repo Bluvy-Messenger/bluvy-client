@@ -1,6 +1,4 @@
 import { Injectable, Injector, effect, inject, signal } from '@angular/core';
-import { Capacitor } from '@capacitor/core';
-import { EdgeToEdge } from '@capawesome/capacitor-android-edge-to-edge-support';
 import { AppPreferencesSyncService } from '../services/app-preferences-sync.service';
 
 export type ThemeMode = 'auto' | 'light' | 'dark';
@@ -191,13 +189,6 @@ export class ThemeService {
     } else {
       surfaceColor = palette === 'mu' ? SURFACE_LIGHT_MU : palette === 'blacksky' ? SURFACE_LIGHT_BLACKSKY : SURFACE_LIGHT_BSKY;
     }
-    this.syncNativeStatusBar(surfaceColor);
-  }
-
-  private syncNativeStatusBar(color: string): void {
-    systemBars?.setColor(color);
-    if (Capacitor.getPlatform() !== 'android') return;
-    void EdgeToEdge.setStatusBarColor({ color });
-    void EdgeToEdge.setNavigationBarColor({ color });
+    systemBars?.setColor(surfaceColor);
   }
 }
