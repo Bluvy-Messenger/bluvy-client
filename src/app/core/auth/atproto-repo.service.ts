@@ -1,5 +1,4 @@
 import { Injectable, inject } from '@angular/core';
-import { RichText } from '@atproto/api';
 import { ApiClientService } from '../infrastructure/api-client.service';
 import { AtprotoRepository } from './atproto.repository';
 import type { EmbedProviderId } from '../embed/embed-provider.types';
@@ -48,6 +47,8 @@ export class AtprotoRepoService {
   }
 
   async quotePost(text: string, quoted: { uri: string; cid: string }): Promise<void> {
+    // Only now: this package is heavy, and nothing else uses it while the app runs.
+    const { RichText } = await import('@atproto/api');
     const richText = new RichText({ text });
     richText.detectFacetsWithoutResolution();
     const facets = [];
