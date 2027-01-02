@@ -27,7 +27,7 @@ export class AccountBadgeService {
   readonly badges = signal<Record<string, boolean>>({});
 
   private pollingInterval: ReturnType<typeof setInterval> | null = null;
-  private readonly POLL_INTERVAL_MS = 15_000; // 15 seconds
+  private readonly POLL_INTERVAL_MS = 60_000;
 
   /** In-flight refresh, reused so overlapping triggers don't fire duplicate request batches. */
   private refreshing: Promise<void> | null = null;
@@ -35,7 +35,7 @@ export class AccountBadgeService {
   /**
    * Starts automatic background listeners so the badge stays current anywhere
    * in the app, not just when the menu page is opened:
-   * - Periodic polling every 15s (paused when app is backgrounded)
+   * - Periodic polling every minute (paused when app is backgrounded)
    * - App foreground: immediate refresh + resume polling
    * - App background: pause polling to save resources
    * - Active-account socket reconnect: immediate refresh
